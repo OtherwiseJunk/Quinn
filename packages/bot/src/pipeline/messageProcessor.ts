@@ -219,6 +219,27 @@ async function handleDiscipline(
   }
 }
 
+/** In-memory only, and trusts the model's timestamp completely. Wrong times are a feature. */
+function scheduleMessages(
+  actions: ResolvedActions,
+  config: ResolvedChannelConfig,
+  channel: TextChannel,
+  label: string,
+): void {
+  for (const { timestamp, content } of actions.scheduledMessages) {
+    if (containsForbiddenWord(content, config.forbiddenWords)) {
+      console.warn(`[Quinn] ${label}: discarded scheduled message (forbidden word in output)`);
+      continue;
+    }
+    console.log(`[Quinn] ${label}: scheduled message for ${timestamp}`);
+    setTimeout(() => {
+      sendChannel(channel, content).catch((err) =>
+        console.error(`[Quinn] ${label}: failed to send scheduled message:`, err)
+      );
+    }, timestamp * 1000 - Date.now());
+  }
+}
+
 /** Send Quinn's response: typing delay, optional thoughts, then the message. */
 async function sendResponse(
   actions: ResolvedActions,
@@ -373,6 +394,7 @@ export async function processMessage(
     }
 
     persistMemories(actions, guildId, message.author.id, label);
+    scheduleMessages(actions, config, channel, label);
     await handleDiscipline(actions, guildId, message.author.id, label);
     await sendResponse(actions, config, message, channel, label);
   } catch (err) {

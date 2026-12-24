@@ -14,6 +14,7 @@ export type ValidatedToolCall =
   | { name: "forget"; args: { ids: number[] } }
   | { name: "update_memory"; args: { id: number; content: string } }
   | { name: "timeout"; args: { reason: string } }
+  | { name: "schedule_message"; args: { timestamp: number; content: string } }
   | { name: "run_code"; args: { language: "python" | "javascript" | "bash"; code: string } }
   | { name: "web_search"; args: { query: string } };
 
@@ -93,6 +94,16 @@ const TIMEOUT = tool(
   ["reason"],
 );
 
+const SCHEDULE_MESSAGE = tool(
+  "schedule_message",
+  "Schedule a message to be sent to this channel in the future.",
+  {
+    timestamp: { type: "integer", description: "When to send it, as a raw UTC Unix timestamp in seconds" },
+    content: { type: "string", description: "The message to send" },
+  },
+  ["timestamp", "content"],
+);
+
 const RUN_CODE = tool(
   "run_code",
   "Execute code in a sandbox. Use ONLY for genuine computation, data processing, or complex logic you cannot do in your head. Never for simple arithmetic, string formatting, or restating known values — execution is expensive.",
@@ -118,6 +129,7 @@ export function buildToolRegistry(opts: ToolRegistryOptions): ChatCompletionTool
     FORGET,
     UPDATE_MEMORY,
     TIMEOUT,
+    SCHEDULE_MESSAGE,
   ];
   if (opts.codeExecutionEnabled) tools.push(RUN_CODE);
   if (opts.webSearchEnabled) tools.push(WEB_SEARCH);
@@ -189,6 +201,11 @@ export function validateToolCall(name: string, rawArgs: string): ValidationResul
         return { ok: false, error: "timeout requires a non-empty string 'reason'" };
       }
       return { ok: true, call: { name: "timeout", args: { reason: args.reason } } };
+    case "schedule_message":
+      if (typeof args.timestamp !== "number" || typeof args.content !== "string" || args.content.trim() === "") {
+        return { ok: false, error: "schedule_message requires numeric 'timestamp' and non-empty string 'content'" };
+      }
+      return { ok: true, call: { name: "schedule_message", args: { timestamp: args.timestamp, content: args.content } } };
     case "run_code":
       if (typeof args.language !== "string" || !VALID_LANGUAGES.has(args.language)) {
         return { ok: false, error: "run_code requires language python, javascript, or bash" };

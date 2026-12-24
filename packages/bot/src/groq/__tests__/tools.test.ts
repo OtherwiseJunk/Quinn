@@ -8,7 +8,7 @@ describe("buildToolRegistry", () => {
     const names = buildToolRegistry(allOn).map((t) => t.function.name);
     expect(names).toEqual([
       "reply", "react", "remember", "forget",
-      "update_memory", "timeout", "run_code", "web_search",
+      "update_memory", "timeout", "schedule_message", "run_code", "web_search",
     ]);
   });
 

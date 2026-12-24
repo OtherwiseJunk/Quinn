@@ -86,6 +86,9 @@ function applyActionTool(call: ValidatedToolCall, actions: ResolvedActions): str
     case "timeout":
       actions.timeout = { reason: call.args.reason };
       return "Discipline requested.";
+    case "schedule_message":
+      actions.scheduledMessages.push({ timestamp: call.args.timestamp, content: call.args.content });
+      return "Message scheduled.";
     default:
       return "Recorded.";
   }
@@ -337,6 +340,7 @@ function describeActions(actions: ResolvedActions): string[] {
   for (const m of actions.rememberUser) lines.push(`- saved a memory about this user: "${m}"`);
   for (const u of actions.updateMemories) lines.push(`- updated memory #${u.id} to: "${u.content}"`);
   if (actions.forget.length > 0) lines.push(`- deleted memories: ${actions.forget.map((id) => `#${id}`).join(", ")}`);
+  for (const s of actions.scheduledMessages) lines.push(`- scheduled a message for Unix time ${s.timestamp}: "${s.content}"`);
   if (actions.react) lines.push(`- reacted to the message with ${actions.react.emoji}`);
   if (actions.timeout) lines.push(`- requested discipline for this user (reason: ${actions.timeout.reason})`);
   return lines;

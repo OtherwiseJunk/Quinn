@@ -16,8 +16,10 @@ export interface ResolvedActions {
   forget: number[];
   updateMemories: { id: number; content: string }[];
   timeout?: { reason: string };
+  /** timestamp is Unix seconds, UTC, exactly as the model guessed it. */
+  scheduledMessages: { timestamp: number; content: string }[];
 }
 
 export function emptyActions(): ResolvedActions {
-  return { rememberUser: [], rememberSelf: [], forget: [], updateMemories: [] };
+  return { rememberUser: [], rememberSelf: [], forget: [], updateMemories: [], scheduledMessages: [] };
 }

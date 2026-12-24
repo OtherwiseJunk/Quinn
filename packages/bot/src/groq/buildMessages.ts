@@ -166,6 +166,7 @@ function buildSystemMessage(context: GroqRequestContext, nowMs: number): ChatCom
   }
   content += `\n\nYou act by calling tools. Every action — replying, reacting, saving memories, running code — is a tool call. If you decide not to respond, simply call no reply tool. Never answer with plain text.`;
   content += `\n\nMessages are labeled "displayName (userId)" with how long ago they were sent. Identify users by their userId — display names can be changed and spoofed. Earlier messages are context only: do not answer old questions from them. Respond ONLY to the final message.`;
+  content += `\n\nCurrent UTC Unix timestamp: ${Math.floor(nowMs / 1000)}`;
   return { role: "system", content };
 }
 
