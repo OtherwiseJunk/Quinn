@@ -96,7 +96,7 @@ const TIMEOUT = tool(
 
 const SCHEDULE_MESSAGE = tool(
   "schedule_message",
-  "Schedule a message to be sent to this channel in the future.",
+  "Schedule a message to be sent to this channel in the future. It automatically pings the triggering user, so don't mention them yourself.",
   {
     timestamp: { type: "integer", description: "When to send it, as a raw UTC Unix timestamp in seconds" },
     content: { type: "string", description: "The message to send" },

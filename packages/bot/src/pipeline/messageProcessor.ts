@@ -224,19 +224,32 @@ function scheduleMessages(
   actions: ResolvedActions,
   config: ResolvedChannelConfig,
   channel: TextChannel,
+  userId: string,
   label: string,
 ): void {
+  const mention = `<@${userId}>`;
   for (const { timestamp, content } of actions.scheduledMessages) {
     if (containsForbiddenWord(content, config.forbiddenWords)) {
       console.warn(`[Quinn] ${label}: discarded scheduled message (forbidden word in output)`);
       continue;
     }
-    console.log(`[Quinn] ${label}: scheduled message for ${timestamp}`);
-    setTimeout(() => {
-      sendChannel(channel, content).catch((err) =>
-        console.error(`[Quinn] ${label}: failed to send scheduled message:`, err)
+    const text = content.includes(mention) ? content : `${mention} ${content}`;
+    const delayMs = timestamp * 1000 - Date.now();
+    console.log(
+      `[Quinn] ${label}: scheduled message for ${timestamp} (in ${Math.round(delayMs / 1000)}s): ${JSON.stringify(content)}`
+    );
+    setTimeout(async () => {
+      const offsetSec = Math.round(Date.now() / 1000 - timestamp);
+      console.log(
+        `[Quinn] ${label}: scheduled message firing (due ${timestamp}, ${Math.abs(offsetSec)}s ${offsetSec < 0 ? "early" : "late"}): ${JSON.stringify(content)}`
       );
-    }, timestamp * 1000 - Date.now());
+      try {
+        await sendChannel(channel, text);
+        console.log(`[Quinn] ${label}: scheduled message sent, pinged ${userId}`);
+      } catch (err) {
+        console.error(`[Quinn] ${label}: failed to send scheduled message:`, err);
+      }
+    }, delayMs);
   }
 }
 
@@ -394,7 +407,7 @@ export async function processMessage(
     }
 
     persistMemories(actions, guildId, message.author.id, label);
-    scheduleMessages(actions, config, channel, label);
+    scheduleMessages(actions, config, channel, message.author.id, label);
     await handleDiscipline(actions, guildId, message.author.id, label);
     await sendResponse(actions, config, message, channel, label);
   } catch (err) {
