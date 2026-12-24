@@ -436,10 +436,14 @@ export async function processMessage(
 
     if (actions.react) {
       const emoji = resolveReaction(actions.react.emoji, channel.guild);
-      console.log(`[Quinn] ${label}: reacting with ${emoji}`);
-      await message.react(emoji).catch((err) =>
-        console.warn(`[Quinn] ${label}: reaction ${emoji} failed:`, err instanceof Error ? err.message : err)
-      );
+      if (emoji) {
+        console.log(`[Quinn] ${label}: reacting with ${emoji}`);
+        await message.react(emoji).catch((err) =>
+          console.warn(`[Quinn] ${label}: reaction ${emoji} failed:`, err instanceof Error ? err.message : err)
+        );
+      } else {
+        console.log(`[Quinn] ${label}: skipped reaction, unknown emoji ${actions.react.emoji}`);
+      }
     }
 
     persistMemories(actions, guildId, message.author.id, label);

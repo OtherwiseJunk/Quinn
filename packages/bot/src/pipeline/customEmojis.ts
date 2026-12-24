@@ -17,19 +17,77 @@ export function listEmojiNames(guild: Guild): string[] {
   return sampleRandom([...new Set(names)], MAX_LISTED);
 }
 
+function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      row.push(Math.min(
+        prev[j] + 1,
+        row[j - 1] + 1,
+        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      ));
+    }
+    prev = row;
+  }
+  return prev[b.length];
+}
+
+/** Exact name first, then ignoring case, then the one closest near-miss ("smileeyes" → "smileyes"). */
 function findEmoji(guild: Guild, name: string): string | undefined {
-  return usableEmojis(guild).find((e) => e.name === name)?.toString();
+  const emojis = usableEmojis(guild);
+  const lower = name.toLowerCase();
+  const exact =
+    emojis.find((e) => e.name === name) ??
+    emojis.find((e) => e.name?.toLowerCase() === lower);
+  if (exact) return exact.toString();
+
+  // Short names are too easy to confuse with each other to guess at
+  const maxDistance = name.length >= 8 ? 2 : name.length >= 5 ? 1 : 0;
+  if (maxDistance === 0) return undefined;
+  const near = emojis
+    .map((e) => ({ emoji: e, distance: editDistance(lower, (e.name ?? "").toLowerCase()) }))
+    .filter((c) => c.distance <= maxDistance)
+    .toSorted((a, b) => a.distance - b.distance);
+  const isTie = near.length > 1 && near[0].distance === near[1].distance;
+  return near.length > 0 && !isTie ? near[0].emoji.toString() : undefined;
 }
 
-/** Turn :name: (or <:name:id> with a wrong ID) into Discord's emoji markup. Unknown names are left alone. */
+const CODE_RE = /(```[\s\S]*?```|`[^`\n]*`)/;
+// Group 1: leading space, 2+3: name and ID of <:name:id>, 4: name of :name: (needs a letter, so 12:30:45 is safe)
+const EMOJI_RE = /([ \t]*)(?:<a?:(\w+):(\d+)>|(?<!\w):(?=\w*[a-z])(\w+):(?!\w))/gi;
+
+/**
+ * Turn :name: (or <:name:id> with a wrong ID) into Discord's emoji markup.
+ * Misspelled names are corrected; names that don't exist are removed. Code is left alone.
+ */
 export function renderCustomEmojis(text: string, guild: Guild): string {
-  return text.replace(/<a?:(\w+):\d+>|(?<!\w):(\w+):(?!\w)/g, (match, full?: string, short?: string) =>
-    findEmoji(guild, (full ?? short)!) ?? match
-  );
+  const rendered = text
+    .split(CODE_RE)
+    .map((part, i) => {
+      if (i % 2 === 1) return part; // code
+      return part.replace(EMOJI_RE, (match, space: string, full?: string, id?: string, short?: string) => {
+        const name = (full ?? short)!;
+        const found = findEmoji(guild, name);
+        if (found) return space + found;
+        // Emojis from Quinn's other servers work by ID
+        if (id && guild.client.emojis.cache.has(id)) return match;
+        console.log(`[Quinn] removed unknown emoji :${name}: from message`);
+        return "";
+      });
+    })
+    .join("");
+  // Discord rejects empty messages, so a message that was only a bad emoji stays as written
+  return rendered.trim() === "" ? text : rendered;
 }
 
-/** Like renderCustomEmojis, but for a reaction, where the model may also pass a bare name. */
-export function resolveReaction(emoji: string, guild: Guild): string {
+/** The emoji to react with, or undefined if the model named a custom emoji that doesn't exist. */
+export function resolveReaction(emoji: string, guild: Guild): string | undefined {
   const trimmed = emoji.trim();
-  return findEmoji(guild, trimmed) ?? renderCustomEmojis(trimmed, guild);
+  const custom = trimmed.match(/^(?:<a?:(\w+):(\d+)>|:?(\w+):?)$/);
+  if (!custom) return trimmed; // unicode
+  const [, full, id, short] = custom;
+  const found = findEmoji(guild, (full ?? short)!);
+  if (found) return found;
+  return id && guild.client.emojis.cache.has(id) ? trimmed : undefined;
 }

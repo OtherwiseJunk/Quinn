@@ -22,6 +22,10 @@ export type ToolChoice =
   | "required"
   | { type: "function"; function: { name: string } };
 
+// Reasoning tokens count toward this. Too low and the model is cut off before it
+// calls a tool, which looks like a decision to stay silent.
+const MAX_COMPLETION_TOKENS = 4096;
+
 const groq = new Groq({ apiKey: env.groqApiKey });
 
 export async function callGroqRaw(
@@ -41,7 +45,7 @@ export async function callGroqRaw(
     tools,
     tool_choice: toolChoice,
     temperature,
-    max_tokens: 1024,
+    max_tokens: MAX_COMPLETION_TOKENS,
   });
   const elapsed = Date.now() - start;
   const usage = completion.usage;
@@ -51,6 +55,12 @@ export async function callGroqRaw(
     `[Quinn] ${model} responded in ${elapsed}ms (${usage?.prompt_tokens ?? "?"}→${usage?.completion_tokens ?? "?"} tokens, ` +
     `${msg?.tool_calls?.length ?? 0} tool calls, temp=${temperature.toFixed(2)})`
   );
+
+  if (completion.choices[0]?.finish_reason === "length") {
+    console.warn(
+      `[Quinn] ${model} was CUT OFF at ${MAX_COMPLETION_TOKENS} tokens (${msg?.tool_calls?.length ?? 0} tool calls) — any silence that follows is not a choice`
+    );
+  }
 
   return {
     content: msg?.content ?? null,
