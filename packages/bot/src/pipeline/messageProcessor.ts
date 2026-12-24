@@ -10,8 +10,10 @@ import {
   updateMemoriesById,
   disciplineUser,
   reportUsage,
+  getJournal,
+  addJournalEntry,
 } from "../api/serverClient.js";
-import { buildMessages, isThoughtMessage } from "../groq/buildMessages.js";
+import { buildMessages, formatJournalEntry, isThoughtMessage } from "../groq/buildMessages.js";
 import { runAgentLoop } from "../groq/agentLoop.js";
 import type { AgentLoopResult } from "../groq/agentLoop.js";
 import { callGroqRaw } from "../groq/groqClient.js";
@@ -30,12 +32,15 @@ import {
 import { sendReply, sendChannel } from "./chunkedSend.js";
 import { lock, unlock } from "../lock/channelLock.js";
 import { sampleRandom } from "@quinn/shared";
-import type { GroqRequestContext, BotMemory, ResolvedChannelConfig, ResolvedActions } from "@quinn/shared";
+import type { GroqRequestContext, BotMemory, JournalEntry, NewJournalEntry, ResolvedChannelConfig, ResolvedActions } from "@quinn/shared";
 import { env } from "../env.js";
 import { resolveUserPronounSet, replacePronouns, pronounLabel, PronounSet } from "./pronounResolver.js";
+import { describeTurn } from "./journalActions.js";
 import { listEmojiNames, renderCustomEmojis, resolveReaction } from "./customEmojis.js";
 
 const MAX_MEMORIES = 15;
+const JOURNAL_MESSAGE_CHARS = 200;
+const JOURNAL_THOUGHT_CHARS = 500;
 
 /** Short label for log lines: "user#channel" */
 function tag(message: Message): string {
@@ -46,6 +51,14 @@ function tag(message: Message): string {
   const channel =
     "name" in message.channel ? (message.channel as TextChannel).name : message.channelId;
   return `${user}#${channel}`;
+}
+
+/** Debug log of journal entries in the form Quinn reads them, with the channel on every line so it can be grepped. */
+function logJournal(channelName: string, title: string, entries: JournalEntry[]): void {
+  if (entries.length === 0) return;
+  const now = Date.now();
+  const lines = [`${title} (${entries.length}):`, ...entries.flatMap((e) => formatJournalEntry(e, now).split("\n"))];
+  console.log(lines.map((l) => `[${channelName}] ${l}`).join("\n"));
 }
 
 /** Fetch context bundle and memories for the trigger author + mentioned users. */
@@ -214,17 +227,18 @@ function persistMemories(
   }
 }
 
-/** Apply discipline if Quinn requested it, mutating the reply content. */
+/** Apply discipline if Quinn requested it, mutating the reply content. Says what happened, for the journal. */
 async function handleDiscipline(
   actions: ResolvedActions,
   guildId: string,
   userId: string,
   label: string,
-): Promise<void> {
-  if (!actions.timeout) return;
+): Promise<{ applied: boolean; summary: string } | undefined> {
+  if (!actions.timeout) return undefined;
+  const reason = `reason: "${actions.timeout.reason}"`;
   if (!actions.reply) {
     console.error(`[Quinn] ${label}: timeout requested but no reply present — loop contract violated`);
-    return;
+    return { applied: false, summary: `considered disciplining them but did not (${reason})` };
   }
   try {
     console.log(`[Quinn] ${label}: requesting discipline`);
@@ -232,12 +246,15 @@ async function handleDiscipline(
     if (level === 0) {
       actions.reply.content = (actions.reply.content || "").trimEnd() +
         "\n\n⚠️ *Consider this a warning.*";
+      return { applied: true, summary: `gave them a warning (${reason})` };
     } else {
       actions.reply.content = (actions.reply.content || "").trimEnd() +
         `\n\n⏱️ *You have been timed out for ${durationHours} hour(s).*`;
+      return { applied: true, summary: `timed them out for ${durationHours} hour(s) (${reason})` };
     }
   } catch (err) {
     console.error(`[Quinn] ${label}: failed to discipline user:`, err);
+    return { applied: false, summary: `tried to discipline them but it failed (${reason})` };
   }
 }
 
@@ -275,17 +292,17 @@ function scheduleMessages(
   }
 }
 
-/** Send Quinn's response: typing delay, optional thoughts, then the message. */
+/** Send Quinn's response: typing delay, optional thoughts, then the message. Says what happened, for the journal. */
 async function sendResponse(
   actions: ResolvedActions,
   config: ResolvedChannelConfig,
   message: Message,
   channel: TextChannel,
   label: string,
-): Promise<void> {
+): Promise<string> {
   if (!actions.reply) {
-    console.log(`[Quinn] ${label}: decided not to respond (silent)`);
-    return;
+    console.log(`[Quinn] ${label}: decided not to respond (silent)${actions.silence ? `: ${actions.silence.thought}` : ""}`);
+    return "stayed silent";
   }
   const reply = actions.reply;
 
@@ -294,7 +311,7 @@ async function sendResponse(
     containsForbiddenWord(reply.content, config.forbiddenWords)
   ) {
     console.warn(`[Quinn] ${label}: discarded response (forbidden word in output)`);
-    return;
+    return "tried to reply but the word filter blocked it";
   }
 
   const typingDelay = calculateTypingDelay(reply.content.length);
@@ -318,6 +335,7 @@ async function sendResponse(
     await sendChannel(channel, reply.content);
   }
   recordMessage();
+  return "replied";
 }
 
 export async function processMessage(
@@ -380,6 +398,16 @@ export async function processMessage(
     const pronounSet = resolveUserPronounSet(context.userContext, message.member ?? null);
     context.pronouns = collectPronouns(message, history, pronounSet);
     context.customEmojiNames = listEmojiNames(channel.guild);
+
+    // A missing journal costs consistency, not the reply
+    context.journal = await getJournal(guildId, channelId, message.author.id).catch((err) => {
+      console.error(`[Quinn] ${label}: failed to load journal:`, err);
+      return undefined;
+    });
+    if (context.journal) {
+      logJournal(channel.name, "journal read", context.journal.entries);
+      logJournal(channel.name, "discipline read", context.journal.discipline);
+    }
 
     // Build messages + call Groq
     const groqMessages = buildMessages(
@@ -448,8 +476,30 @@ export async function processMessage(
 
     persistMemories(actions, guildId, message.author.id, label);
     scheduleMessages(actions, config, channel, message.author.id, label);
-    await handleDiscipline(actions, guildId, message.author.id, label);
-    await sendResponse(actions, config, message, channel, label);
+    const discipline = await handleDiscipline(actions, guildId, message.author.id, label);
+    const replyOutcome = await sendResponse(actions, config, message, channel, label);
+
+    // Awaited so that a queued message, processed right after unlock, already sees it
+    const thought = actions.reply?.thought ?? actions.silence?.thought ?? null;
+    const entry: NewJournalEntry = {
+      userId: message.author.id,
+      userName: message.member?.displayName ?? message.author.displayName ?? message.author.username,
+      message: message.content.slice(0, JOURNAL_MESSAGE_CHARS),
+      thought: thought?.slice(0, JOURNAL_THOUGHT_CHARS) ?? null,
+      actions: describeTurn(actions, {
+        reply: replyOutcome,
+        discipline: discipline?.summary,
+        searchCount,
+        ranCode: loopResult.e2bDurationMs !== undefined,
+      }),
+      isDiscipline: discipline?.applied ?? false,
+    };
+    logJournal(
+      channel.name,
+      entry.isDiscipline ? "journal + discipline write" : "journal write",
+      [{ ...entry, id: 0, createdAt: new Date().toISOString() }],
+    );
+    await addJournalEntry(guildId, channelId, entry).catch((err) => console.error(`[Quinn] ${label}: failed to write journal:`, err));
   } catch (err) {
     console.error(`[Quinn] ${label}: error processing message:`, err);
   } finally {

@@ -96,6 +96,9 @@ function applyActionTool(call: ValidatedToolCall, actions: ResolvedActions): str
         responseType: call.args.response_type,
       };
       return "Reply recorded.";
+    case "stay_silent":
+      actions.silence = { thought: call.args.thought };
+      return "Staying silent.";
     case "react":
       actions.react = { emoji: call.args.emoji };
       return "Reaction recorded.";
@@ -271,7 +274,7 @@ export async function runAgentLoop(
     }
 
     const wantsReply = actions.reply !== undefined || replyRequested !== undefined;
-    if (wantsReply && !batchProducedResults) {
+    if ((wantsReply || actions.silence !== undefined) && !batchProducedResults) {
       exhausted = false;
       break;
     }

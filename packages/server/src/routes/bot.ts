@@ -18,6 +18,8 @@ import {
   updateMemory,
   consolidateMemories,
 } from "../db/botMemory.js";
+import type { NewJournalEntry } from "@quinn/shared";
+import { getJournal, addJournalEntry } from "../db/journal.js";
 import { insertUsage } from "../db/apiUsage.js";
 
 const router = Router();
@@ -176,6 +178,28 @@ router.post("/guilds/:guildId/memories/consolidate", asyncHandler(async (req, re
   };
   await consolidateMemories(req.params.guildId, deleteIds, merged ?? []);
   res.json({ ok: true, kept: keepIds.length, deleted: deleteIds.length, merged: merged?.length ?? 0 });
+}));
+
+/** Quinn's recent thoughts and actions in a channel, plus the current user's older discipline */
+router.get("/guilds/:guildId/channels/:channelId/journal", asyncHandler(async (req, res) => {
+  const { guildId, channelId } = req.params;
+  const { userId } = req.query;
+  if (typeof userId !== "string") {
+    res.status(400).json({ error: "userId query param is required" });
+    return;
+  }
+  res.json(await getJournal(guildId, channelId, userId));
+}));
+
+/** Record what Quinn thought and did this turn */
+router.post("/guilds/:guildId/channels/:channelId/journal", asyncHandler(async (req, res) => {
+  const entry = req.body as NewJournalEntry;
+  if (typeof entry.userId !== "string" || typeof entry.message !== "string" || !Array.isArray(entry.actions)) {
+    res.status(400).json({ error: "userId, message and actions are required" });
+    return;
+  }
+  await addJournalEntry(req.params.guildId, req.params.channelId, entry);
+  res.status(201).json({ ok: true });
 }));
 
 /** Record API usage from the bot (fire-and-forget from bot side) */

@@ -460,3 +460,18 @@ describe("runAgentLoop — rejected raw tool calls", () => {
     expect(result.actions.reply?.content).toBe("Stop that.");
   });
 });
+
+describe("runAgentLoop — stay_silent", () => {
+  it("ends the turn after one call and keeps the thought", async () => {
+    const m = scriptedModel([
+      { toolCalls: [tc("stay_silent", { thought: "They're chatting with each other." }), tc("react", { emoji: "👀" })] },
+    ]);
+    const result = await runAgentLoop(
+      [{ role: "user", content: "hi" }], { orchestratorModel: "m", replyModel: "m" }, { callModel: m.callModel },
+    );
+    expect(m.requests.length).toBe(1);
+    expect(result.actions.reply).toBeUndefined();
+    expect(result.actions.silence?.thought).toBe("They're chatting with each other.");
+    expect(result.actions.react?.emoji).toBe("👀");
+  });
+});

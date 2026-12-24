@@ -1,3 +1,5 @@
+import type { Journal } from "./journal.js";
+
 /** The system-level prompt context passed to Groq on every request */
 export interface GroqRequestContext {
   systemPrompt: string;
@@ -9,12 +11,16 @@ export interface GroqRequestContext {
   pronouns?: Map<string, string>;
   /** Names of the guild's custom emojis Quinn can use. Filled in by the bot. */
   customEmojiNames?: string[];
+  /** Quinn's own recent thoughts and actions. Filled in by the bot. */
+  journal?: Journal;
 }
 
 /** Actions accumulated from native tool calls during the agent loop. */
 export interface ResolvedActions {
   reply?: { content: string; thought: string; responseType: "reply" | "standalone" };
   react?: { emoji: string };
+  /** A deliberate choice to say nothing. A reply, if there is one, wins. */
+  silence?: { thought: string };
   rememberUser: string[];
   rememberSelf: string[];
   forget: number[];

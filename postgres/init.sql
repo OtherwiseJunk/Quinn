@@ -105,6 +105,8 @@ CREATE TABLE IF NOT EXISTS bot_memory (
 );
 CREATE INDEX IF NOT EXISTS idx_bot_memory_guild_user ON bot_memory(guild_id, subject_user_id);
 
+-- quinn_journal is created by the server at startup (packages/server/src/db/journal.ts)
+
 CREATE TABLE IF NOT EXISTS api_usage (
     id SERIAL PRIMARY KEY,
     guild_id TEXT NOT NULL,

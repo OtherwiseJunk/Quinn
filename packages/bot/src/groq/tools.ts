@@ -9,6 +9,7 @@ export interface ToolRegistryOptions {
 export type ValidatedToolCall =
   | { name: "reply"; args: { content: string; thought: string; response_type: "reply" | "standalone" } }
   | { name: "request_reply"; args: { response_type: "reply" | "standalone" } }
+  | { name: "stay_silent"; args: { thought: string } }
   | { name: "react"; args: { emoji: string } }
   | { name: "remember"; args: { scope: "user" | "self"; content: string[] } }
   | { name: "forget"; args: { ids: number[] } }
@@ -38,7 +39,7 @@ const REPLY = tool(
   "Send a message to the channel. This is the ONLY way to say anything to users — plain text outside a tool call is discarded and never seen. Call it once you have everything you need to respond. Do not call it in the same turn as run_code or web_search — wait for their results first.",
   {
     content: { type: "string", description: "The message to send" },
-    thought: { type: "string", description: "Your internal reasoning (may be shown to users — keep it professional)" },
+    thought: { type: "string", description: "Your honest inner voice, 1-3 sentences: what you think is going on, how you feel about it, why you are responding this way, and what you intend next. Not a style note. It goes in your journal, so your future self relies on it (may be shown to users)" },
     response_type: { type: "string", enum: ["reply", "standalone"], description: "reply = threaded reply to the trigger message; standalone = plain channel message" },
   },
   ["content", "thought"],
@@ -51,6 +52,13 @@ const REQUEST_REPLY = tool(
     response_type: { type: "string", enum: ["reply", "standalone"], description: "reply = threaded reply to the trigger message; standalone = plain channel message" },
   },
   [],
+);
+
+const STAY_SILENT = tool(
+  "stay_silent",
+  "Choose not to say anything this turn. Can be combined with react or memory tools, but not with a reply.",
+  { thought: { type: "string", description: "Your honest inner voice, 1-2 sentences: what you think is going on and why you are staying out of it. It goes in your journal" } },
+  ["thought"],
 );
 
 const REACT = tool(
@@ -124,6 +132,7 @@ const WEB_SEARCH = tool(
 export function buildToolRegistry(opts: ToolRegistryOptions): ChatCompletionTool[] {
   const tools: ChatCompletionTool[] = [
     opts.splitMode ? REQUEST_REPLY : REPLY,
+    STAY_SILENT,
     REACT,
     REMEMBER,
     FORGET,
@@ -173,6 +182,11 @@ export function validateToolCall(name: string, rawArgs: string): ValidationResul
       return { ok: true, call: { name: "reply", args: { content: args.content, thought: args.thought, response_type: responseType(args.response_type) } } };
     case "request_reply":
       return { ok: true, call: { name: "request_reply", args: { response_type: responseType(args.response_type) } } };
+    case "stay_silent":
+      if (typeof args.thought !== "string") {
+        return { ok: false, error: "stay_silent requires a string 'thought'" };
+      }
+      return { ok: true, call: { name: "stay_silent", args: { thought: args.thought } } };
     case "react":
       if (typeof args.emoji !== "string" || args.emoji.trim() === "") {
         return { ok: false, error: "react requires a non-empty string 'emoji'" };

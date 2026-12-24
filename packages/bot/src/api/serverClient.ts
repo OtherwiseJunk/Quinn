@@ -3,6 +3,8 @@ import type {
   GroqRequestContext,
   UserContext,
   BotMemory,
+  Journal,
+  NewJournalEntry,
 } from "@quinn/shared";
 import { env } from "../env.js";
 
@@ -202,4 +204,15 @@ export async function getTimeoutStatus(
   userId: string,
 ): Promise<{ isTimedOut: boolean; expiresAt: string | null; level: number | null; nextDecayAt: string | null }> {
   return get(`/guilds/${guildId}/timeouts/${userId}`);
+}
+export async function getJournal(guildId: string, channelId: string, userId: string): Promise<Journal> {
+  return get(`/guilds/${guildId}/channels/${channelId}/journal?userId=${userId}`);
+}
+
+export async function addJournalEntry(
+  guildId: string,
+  channelId: string,
+  entry: NewJournalEntry,
+): Promise<void> {
+  await post(`/guilds/${guildId}/channels/${channelId}/journal`, entry);
 }

@@ -7,7 +7,7 @@ describe("buildToolRegistry", () => {
   it("includes all tools when everything is enabled (single mode)", () => {
     const names = buildToolRegistry(allOn).map((t) => t.function.name);
     expect(names).toEqual([
-      "reply", "react", "remember", "forget",
+      "reply", "stay_silent", "react", "remember", "forget",
       "update_memory", "timeout", "schedule_message", "run_code", "web_search",
     ]);
   });
