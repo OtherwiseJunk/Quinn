@@ -222,6 +222,27 @@ describe("buildMessages", () => {
     expect((msgs[0] as any).content).toContain("Be extra nice");
   });
 
+  it("adds the built-in rules, with the run_code rule only when it is enabled", () => {
+    const system = () =>
+      (buildMessages(makeContext(), [], fakeMessage("t1", "u1", "Hello"), BOT_ID)[0] as any).content as string;
+    expect(system()).toContain("MEMORY SAFETY");
+    expect(system()).not.toContain("CODE EXECUTION");
+
+    (fakeEnv as { e2bApiKey?: string }).e2bApiKey = "key";
+    try {
+      expect(system()).toContain("CODE EXECUTION");
+    } finally {
+      fakeEnv.e2bApiKey = undefined;
+    }
+  });
+
+  it("lists custom emojis and known pronouns when provided", () => {
+    const ctx = makeContext({ customEmojiNames: ["pog", "sadge"], pronouns: new Map([["u1", "she/her"]]) });
+    const msgs = buildMessages(ctx, [], fakeMessage("t1", "u1", "Hello"), BOT_ID);
+    expect(msgs[0].content as string).toContain(":pog: :sadge:");
+    expect(msgs[1].content as string).toContain("- u1: she/her");
+  });
+
   it("appends tool-calling guidance to system prompt", () => {
     const trigger = fakeMessage("t1", "u1", "Hello");
     const msgs = buildMessages(makeContext(), [], trigger, BOT_ID);

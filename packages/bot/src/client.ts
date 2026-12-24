@@ -7,6 +7,8 @@ export const bot = new Client({
     IntentsBitField.Flags.GuildMessages,
     IntentsBitField.Flags.MessageContent,
     IntentsBitField.Flags.GuildMessageReactions,
+    // Keeps the custom emoji list current when emojis are added or removed
+    IntentsBitField.Flags.GuildExpressions,
   ],
   silent: false,
 });

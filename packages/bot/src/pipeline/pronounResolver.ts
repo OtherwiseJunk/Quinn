@@ -79,3 +79,19 @@ export function resolveUserPronounSet(
   if (roleSignal) return resolve(roleSignal);
   return null;
 }
+
+const PRONOUN_LABELS: Record<PronounSet, string> = {
+  [PronounSet.He]: "he/him",
+  [PronounSet.She]: "she/her",
+  [PronounSet.They]: "they/them",
+  [PronounSet.It]: "it/its",
+  [PronounSet.Ey]: "ey/em",
+  [PronounSet.Xe]: "xe/xem",
+  [PronounSet.Fae]: "fae/faer",
+  [PronounSet.Per]: "per/per",
+  [PronounSet.Xir]: "xir/xir",
+};
+
+export function pronounLabel(set: PronounSet): string {
+  return PRONOUN_LABELS[set];
+}

@@ -32,7 +32,8 @@ import { lock, unlock } from "../lock/channelLock.js";
 import { sampleRandom } from "@quinn/shared";
 import type { GroqRequestContext, BotMemory, ResolvedChannelConfig, ResolvedActions } from "@quinn/shared";
 import { env } from "../env.js";
-import { resolveUserPronounSet, replacePronouns, PronounSet } from "./pronounResolver.js";
+import { resolveUserPronounSet, replacePronouns, pronounLabel, PronounSet } from "./pronounResolver.js";
+import { listEmojiNames, renderCustomEmojis, resolveReaction } from "./customEmojis.js";
 
 const MAX_MEMORIES = 15;
 
@@ -122,6 +123,27 @@ async function fetchHistory(
   }
 
   return history;
+}
+
+/**
+ * Pronouns by user ID for everyone in the conversation. The trigger author's set is
+ * resolved by the caller; others come from their Discord roles.
+ */
+function collectPronouns(
+  message: Message,
+  history: Message[],
+  triggerSet: PronounSet | null,
+): Map<string, string> {
+  const pronouns = new Map<string, string>();
+  if (triggerSet !== null) pronouns.set(message.author.id, pronounLabel(triggerSet));
+
+  const members = [...(message.mentions.members?.values() ?? []), ...history.map((m) => m.member)];
+  for (const member of members) {
+    if (!member || member.user.bot || member.id === message.author.id || pronouns.has(member.id)) continue;
+    const set = resolveUserPronounSet(null, member);
+    if (set !== null) pronouns.set(member.id, pronounLabel(set));
+  }
+  return pronouns;
 }
 
 /** Fire-and-forget API usage reporting. */
@@ -354,6 +376,11 @@ export async function processMessage(
       history = await fetchHistory(message, botUserId, guildId, context.contextMessageLimit);
     }
 
+    // Resolved once: "any" picks a random set, and prompt and thought must agree on it
+    const pronounSet = resolveUserPronounSet(context.userContext, message.member ?? null);
+    context.pronouns = collectPronouns(message, history, pronounSet);
+    context.customEmojiNames = listEmojiNames(channel.guild);
+
     // Build messages + call Groq
     const groqMessages = buildMessages(
       context, history, message, botUserId,
@@ -393,7 +420,6 @@ export async function processMessage(
     const groqUsages: GroqUsage[] = [...loopResult.usages, ...sideUsages];
 
     // Pronouns: thought lives on the reply now
-    const pronounSet = resolveUserPronounSet(context.userContext, message.member ?? null);
     if (actions.reply && pronounSet !== null && pronounSet !== PronounSet.They) {
       actions.reply.thought = replacePronouns(actions.reply.thought, pronounSet, PronounSet.They);
     }
@@ -401,9 +427,19 @@ export async function processMessage(
     reportApiUsage(groqUsages, guildId, channelId, message.author.id, label,
       loopResult.e2bDurationMs, loopResult.e2bSuccess, searchCount);
 
+    if (actions.reply) {
+      actions.reply.content = renderCustomEmojis(actions.reply.content, channel.guild);
+    }
+    for (const scheduled of actions.scheduledMessages) {
+      scheduled.content = renderCustomEmojis(scheduled.content, channel.guild);
+    }
+
     if (actions.react) {
-      console.log(`[Quinn] ${label}: reacting with ${actions.react.emoji}`);
-      await message.react(actions.react.emoji).catch(() => {});
+      const emoji = resolveReaction(actions.react.emoji, channel.guild);
+      console.log(`[Quinn] ${label}: reacting with ${emoji}`);
+      await message.react(emoji).catch((err) =>
+        console.warn(`[Quinn] ${label}: reaction ${emoji} failed:`, err instanceof Error ? err.message : err)
+      );
     }
 
     persistMemories(actions, guildId, message.author.id, label);

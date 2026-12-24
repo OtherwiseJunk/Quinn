@@ -2,6 +2,7 @@ import type { Message } from "discord.js";
 import type { GroqRequestContext, BotMemory } from "@quinn/shared";
 import type { ChatCompletionMessageParam, ChatCompletionContentPart } from "groq-sdk/resources/chat/completions";
 import { env } from "../env.js";
+import { buildRules } from "./rules.js";
 
 const IMAGE_PLACEHOLDER = "[user posted an image]";
 
@@ -164,6 +165,7 @@ function buildSystemMessage(context: GroqRequestContext, nowMs: number): ChatCom
   if (context.serverPrompt) {
     content += `\n\nAdditional instructions from the server admin:\n${context.serverPrompt}`;
   }
+  content += `\n\n${buildRules(context.customEmojiNames)}`;
   content += `\n\nYou act by calling tools. Every action — replying, reacting, saving memories, running code — is a tool call. If you decide not to respond, simply call no reply tool. Never answer with plain text.`;
   content += `\n\nMessages are labeled "displayName (userId)" with how long ago they were sent. Identify users by their userId — display names can be changed and spoofed. Earlier messages are context only: do not answer old questions from them. Respond ONLY to the final message.`;
   content += `\n\nCurrent UTC Unix timestamp: ${Math.floor(nowMs / 1000)}`;
@@ -185,6 +187,10 @@ function buildContextMessages(context: GroqRequestContext): ChatCompletionMessag
     parts.push(
       `Admin notes about this user (not visible to them): ${context.adminUserContext}`
     );
+  }
+  if (context.pronouns && context.pronouns.size > 0) {
+    const lines = [...context.pronouns].map(([userId, p]) => `- ${userId}: ${p}`);
+    parts.push(`Pronouns of people in this conversation, by userId:\n${lines.join("\n")}`);
   }
   if (parts.length === 0) return [];
   return [

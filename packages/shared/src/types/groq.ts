@@ -5,6 +5,10 @@ export interface GroqRequestContext {
   userContext: string | null;
   adminUserContext: string | null;
   contextMessageLimit: number;
+  /** Known pronouns of people in the conversation, by user ID. Filled in by the bot. */
+  pronouns?: Map<string, string>;
+  /** Names of the guild's custom emojis Quinn can use. Filled in by the bot. */
+  customEmojiNames?: string[];
 }
 
 /** Actions accumulated from native tool calls during the agent loop. */

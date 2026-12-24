@@ -56,7 +56,7 @@ const REQUEST_REPLY = tool(
 const REACT = tool(
   "react",
   "Add an emoji reaction to the triggering message.",
-  { emoji: { type: "string", description: "A single emoji" } },
+  { emoji: { type: "string", description: "A single emoji, or :name: for one of this server's custom emojis" } },
   ["emoji"],
 );
 
