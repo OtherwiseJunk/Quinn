@@ -6,6 +6,9 @@ import apiRouter from "./routes/index.js";
 
 const app = express();
 
+// nginx sits in front and reports the original protocol in X-Forwarded-Proto
+app.set("trust proxy", 1);
+
 app.use(express.json());
 app.use(sessionMiddleware);
 app.use(passport.initialize());

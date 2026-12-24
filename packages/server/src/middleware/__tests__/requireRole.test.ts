@@ -7,8 +7,8 @@ function fakeReq(overrides = {}) {
 
 function fakeRes() {
   const res: any = {};
-  res.status = mock((code: number) => res);
-  res.json = mock((body: any) => res);
+  res.status = mock((_code: number) => res);
+  res.json = mock((_body: any) => res);
   return res;
 }
 

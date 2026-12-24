@@ -111,12 +111,12 @@ router.put("/memories/:guildId/:memoryId", asyncHandler(async (req, res) => {
     res.status(400).json({ error: "content must be a non-empty string" });
     return;
   }
-  await updateMemory(Number(req.params.memoryId), content);
+  await updateMemory(req.params.guildId, Number(req.params.memoryId), content);
   res.json({ ok: true });
 }));
 
-router.delete("/memories/:guildId/:memoryId", asyncHandler(async (_req, res) => {
-  await deleteMemories([Number(_req.params.memoryId)]);
+router.delete("/memories/:guildId/:memoryId", asyncHandler(async (req, res) => {
+  await deleteMemories(req.params.guildId, [Number(req.params.memoryId)]);
   res.status(204).end();
 }));
 

@@ -3,8 +3,7 @@ import { Strategy as DiscordStrategy } from "passport-discord";
 import type { AdminGuild, AuthenticatedUser } from "@quinn/shared";
 import { env } from "../config.js";
 import { getBotGuilds } from "../lib/botGuilds.js";
-
-const MANAGE_GUILD = 0x20n;
+import { canManageGuild } from "../lib/userGuilds.js";
 
 declare global {
   namespace Express {
@@ -27,10 +26,7 @@ const verify = async (
     const isOwner = profile.id === env.botOwnerId;
 
     const userAdminGuilds: AdminGuild[] = (profile.guilds ?? [])
-      .filter((g) => {
-        if (g.owner) return true;
-        return (BigInt(g.permissions ?? 0) & MANAGE_GUILD) === MANAGE_GUILD;
-      })
+      .filter(canManageGuild)
       .map((g) => ({ id: g.id, name: g.name, icon: g.icon ?? null }));
 
     const botGuilds = await getBotGuilds();

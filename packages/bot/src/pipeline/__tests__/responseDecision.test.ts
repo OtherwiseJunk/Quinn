@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import { describe, it, expect, afterEach } from "bun:test";
 import { shouldRespond } from "../responseDecision.js";
 import type { ResolvedChannelConfig } from "@quinn/shared";
 

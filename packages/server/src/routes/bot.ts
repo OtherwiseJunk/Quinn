@@ -16,6 +16,7 @@ import {
   getPendingConsolidation,
   deleteMemories,
   updateMemory,
+  consolidateMemories,
 } from "../db/botMemory.js";
 import { insertUsage } from "../db/apiUsage.js";
 
@@ -144,7 +145,7 @@ router.delete("/guilds/:guildId/memories", asyncHandler(async (req, res) => {
     res.status(400).json({ error: "ids must be an array of numbers" });
     return;
   }
-  await deleteMemories(ids);
+  await deleteMemories(req.params.guildId, ids);
   res.json({ ok: true, deleted: ids.length });
 }));
 
@@ -155,7 +156,7 @@ router.patch("/guilds/:guildId/memories", asyncHandler(async (req, res) => {
     res.status(400).json({ error: "updates must be an array of { id: number, content: string }" });
     return;
   }
-  await Promise.all(updates.map((u) => updateMemory(u.id, u.content)));
+  await Promise.all(updates.map((u) => updateMemory(req.params.guildId, u.id, u.content)));
   res.json({ ok: true, updated: updates.length });
 }));
 
@@ -173,12 +174,7 @@ router.post("/guilds/:guildId/memories/consolidate", asyncHandler(async (req, re
     deleteIds: number[];
     merged?: { content: string; subjectUserId: string | null }[];
   };
-  await deleteMemories(deleteIds);
-  if (merged && merged.length > 0) {
-    await Promise.all(
-      merged.map((m) => addMemories(req.params.guildId, m.subjectUserId, [m.content]))
-    );
-  }
+  await consolidateMemories(req.params.guildId, deleteIds, merged ?? []);
   res.json({ ok: true, kept: keepIds.length, deleted: deleteIds.length, merged: merged?.length ?? 0 });
 }));
 

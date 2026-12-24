@@ -1,9 +1,5 @@
+import { PROFIT_MARGIN, PLATFORM_FEE_MULTIPLIER } from "@quinn/shared";
 import { pool } from "./pool.js";
-
-// Cost rates mirrored from bot's usageMeter.ts
-const GROQ_INPUT_RATE = 0.11 / 1_000_000;
-const GROQ_OUTPUT_RATE = 0.34 / 1_000_000;
-const E2B_RATE_PER_MS = 0.000118 / 1000;
 
 export interface UsageRecord {
   guildId: string;
@@ -55,8 +51,13 @@ export interface UsageOverview {
   guilds: GuildUsageRow[];
 }
 
-function computeRawCost(promptTokens: number, completionTokens: number, e2bMs: number): number {
-  return promptTokens * GROQ_INPUT_RATE + completionTokens * GROQ_OUTPUT_RATE + e2bMs * E2B_RATE_PER_MS;
+/**
+ * The bot prices each call with its model's real rates (and search fees), then
+ * applies the markup. Undoing the markup is the only way to get the raw cost
+ * right, since rows don't record which models were used.
+ */
+function computeRawCost(estimatedCostUsd: number): number {
+  return estimatedCostUsd / (PROFIT_MARGIN * PLATFORM_FEE_MULTIPLIER);
 }
 
 export async function getUsageByGuild(
@@ -93,7 +94,7 @@ export async function getUsageByGuild(
     groqCalls: row.groq_calls,
     e2bExecutionMs: e2bMs,
     estimatedCostUsd: parseFloat(row.estimated_cost_usd),
-    rawCostUsd: computeRawCost(promptTokens, completionTokens, e2bMs),
+    rawCostUsd: computeRawCost(parseFloat(row.estimated_cost_usd)),
   };
 }
 
@@ -131,7 +132,7 @@ export async function getUsageOverview(since?: Date): Promise<UsageOverview> {
       groqCalls: row.groq_calls,
       e2bExecutionMs: e2bMs,
       estimatedCostUsd: parseFloat(row.estimated_cost_usd),
-      rawCostUsd: computeRawCost(promptTokens, completionTokens, e2bMs),
+      rawCostUsd: computeRawCost(parseFloat(row.estimated_cost_usd)),
     };
   });
 

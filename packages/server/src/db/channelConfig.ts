@@ -39,45 +39,47 @@ export async function upsertChannelConfig(
   guildId: string,
   updates: Partial<Omit<ChannelConfig, "channelId" | "guildId">>
 ): Promise<ChannelConfig> {
-  const fields: string[] = [];
+  const columns: string[] = [];
   const values: unknown[] = [channelId, guildId];
-  let idx = 3;
 
   if (updates.respondIfMentioned !== undefined) {
-    fields.push(`respond_if_mentioned = $${idx++}`);
+    columns.push("respond_if_mentioned");
     values.push(updates.respondIfMentioned);
   }
   if (updates.respondToAll !== undefined) {
-    fields.push(`respond_to_all = $${idx++}`);
+    columns.push("respond_to_all");
     values.push(updates.respondToAll);
   }
   if (updates.forbiddenWords !== undefined) {
-    fields.push(`forbidden_words = $${idx++}`);
+    columns.push("forbidden_words");
     values.push(updates.forbiddenWords);
   }
   if (updates.responseRate !== undefined) {
-    fields.push(`response_rate = $${idx++}`);
+    columns.push("response_rate");
     values.push(updates.responseRate);
   }
   if (updates.displayThoughts !== undefined) {
-    fields.push(`display_thoughts = $${idx++}`);
+    columns.push("display_thoughts");
     values.push(updates.displayThoughts);
   }
   if (updates.channelPrompt !== undefined) {
-    fields.push(`channel_prompt = $${idx++}`);
+    columns.push("channel_prompt");
     values.push(updates.channelPrompt);
   }
 
-  if (fields.length === 0) {
+  if (columns.length === 0) {
     const existing = await getChannelConfig(channelId, guildId);
     if (existing) return existing;
   }
 
-  fields.push("updated_at = NOW()");
+  // The values must be in the INSERT too, or the first save of a new row is lost.
+  const insertColumns = ["channel_id", "guild_id", ...columns];
+  const placeholders = insertColumns.map((_, i) => `$${i + 1}`);
+  const assignments = [...columns.map((c) => `${c} = EXCLUDED.${c}`), "updated_at = NOW()"];
 
   const result = await pool.query(
-    `INSERT INTO channel_config (channel_id, guild_id) VALUES ($1, $2)
-     ON CONFLICT (channel_id, guild_id) DO UPDATE SET ${fields.join(", ")}
+    `INSERT INTO channel_config (${insertColumns.join(", ")}) VALUES (${placeholders.join(", ")})
+     ON CONFLICT (channel_id, guild_id) DO UPDATE SET ${assignments.join(", ")}
      RETURNING *`,
     values
   );

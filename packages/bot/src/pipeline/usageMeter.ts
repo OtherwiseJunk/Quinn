@@ -1,3 +1,4 @@
+import { PROFIT_MARGIN, PLATFORM_FEE_MULTIPLIER } from "@quinn/shared";
 import type { GroqUsage } from "../groq/groqClient.js";
 
 // Groq per-token pricing. compound-mini rates are ESTIMATES (pricing is
@@ -16,10 +17,6 @@ const WEB_SEARCH_FLAT = 0.008;
 
 // E2B pricing: default sandbox (2vCPU + 2GB)
 const E2B_RATE_PER_MS = 0.000118 / 1000;
-
-// Business multipliers
-export const PROFIT_MARGIN = 1.15;
-export const PLATFORM_FEE_MULTIPLIER = 1 / 0.70; // Discord standard 30% cut
 
 export function estimateCost(
   groqUsages: GroqUsage[],

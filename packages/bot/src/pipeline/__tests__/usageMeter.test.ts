@@ -1,5 +1,6 @@
 import { describe, it, expect } from "bun:test";
-import { estimateCost, PROFIT_MARGIN, PLATFORM_FEE_MULTIPLIER } from "../usageMeter.js";
+import { PROFIT_MARGIN, PLATFORM_FEE_MULTIPLIER } from "@quinn/shared";
+import { estimateCost } from "../usageMeter.js";
 
 const GROQ_INPUT_RATE = 0.11 / 1_000_000;
 const GROQ_OUTPUT_RATE = 0.34 / 1_000_000;

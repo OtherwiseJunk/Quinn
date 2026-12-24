@@ -26,46 +26,48 @@ export async function upsertServerConfig(
   guildId: string,
   updates: Partial<Omit<ServerConfig, "guildId">>
 ): Promise<ServerConfig> {
-  const fields: string[] = [];
+  const columns: string[] = [];
   const values: unknown[] = [guildId];
-  let idx = 2;
 
   if (updates.respondIfMentioned !== undefined) {
-    fields.push(`respond_if_mentioned = $${idx++}`);
+    columns.push("respond_if_mentioned");
     values.push(updates.respondIfMentioned);
   }
   if (updates.respondToAll !== undefined) {
-    fields.push(`respond_to_all = $${idx++}`);
+    columns.push("respond_to_all");
     values.push(updates.respondToAll);
   }
   if (updates.forbiddenWords !== undefined) {
-    fields.push(`forbidden_words = $${idx++}`);
+    columns.push("forbidden_words");
     values.push(updates.forbiddenWords);
   }
   if (updates.forbiddenWordReply !== undefined) {
-    fields.push(`forbidden_word_reply = $${idx++}`);
+    columns.push("forbidden_word_reply");
     values.push(updates.forbiddenWordReply);
   }
   if (updates.displayThoughts !== undefined) {
-    fields.push(`display_thoughts = $${idx++}`);
+    columns.push("display_thoughts");
     values.push(updates.displayThoughts);
   }
   if (updates.serverPrompt !== undefined) {
-    fields.push(`server_prompt = $${idx++}`);
+    columns.push("server_prompt");
     values.push(updates.serverPrompt);
   }
   if (updates.responseRate !== undefined) {
-    fields.push(`response_rate = $${idx++}`);
+    columns.push("response_rate");
     values.push(updates.responseRate);
   }
 
-  if (fields.length === 0) return getServerConfig(guildId);
+  if (columns.length === 0) return getServerConfig(guildId);
 
-  fields.push("updated_at = NOW()");
+  // The values must be in the INSERT too, or the first save of a new row is lost.
+  const insertColumns = ["guild_id", ...columns];
+  const placeholders = insertColumns.map((_, i) => `$${i + 1}`);
+  const assignments = [...columns.map((c) => `${c} = EXCLUDED.${c}`), "updated_at = NOW()"];
 
   const result = await pool.query(
-    `INSERT INTO server_config (guild_id) VALUES ($1)
-     ON CONFLICT (guild_id) DO UPDATE SET ${fields.join(", ")}
+    `INSERT INTO server_config (${insertColumns.join(", ")}) VALUES (${placeholders.join(", ")})
+     ON CONFLICT (guild_id) DO UPDATE SET ${assignments.join(", ")}
      RETURNING *`,
     values
   );

@@ -1,4 +1,4 @@
-import { describe, it, expect, mock } from "bun:test";
+import { describe, it, expect, mock, spyOn } from "bun:test";
 
 // Mock config before importing the middleware
 mock.module("../../config.js", () => ({
@@ -13,8 +13,8 @@ function fakeReq(headers: Record<string, string> = {}) {
 
 function fakeRes() {
   const res: any = {};
-  res.status = mock((code: number) => res);
-  res.json = mock((body: any) => res);
+  res.status = mock((_code: number) => res);
+  res.json = mock((_body: any) => res);
   return res;
 }
 
@@ -40,5 +40,16 @@ describe("requireBotSecret", () => {
     requireBotSecret(fakeReq({ "x-bot-secret": "wrong-secret" }), res, next);
     expect(res.status).toHaveBeenCalledWith(401);
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it("never logs the secret or headers", () => {
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      requireBotSecret(fakeReq({ "x-bot-secret": "test-secret" }), fakeRes(), mock());
+      requireBotSecret(fakeReq({ "x-bot-secret": "wrong" }), fakeRes(), mock());
+      expect(log).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+    }
   });
 });

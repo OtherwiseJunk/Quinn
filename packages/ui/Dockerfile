@@ -1,10 +1,13 @@
 FROM oven/bun:1 AS builder
 WORKDIR /app
 
-COPY package.json ./
+COPY package.json bun.lock ./
 COPY tsconfig.base.json ./
 COPY packages/shared ./packages/shared
 COPY packages/ui ./packages/ui
+# --frozen-lockfile needs the manifest of every workspace in bun.lock
+COPY packages/bot/package.json ./packages/bot/
+COPY packages/server/package.json ./packages/server/
 
 RUN bun install --frozen-lockfile
 

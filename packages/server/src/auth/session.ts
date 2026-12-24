@@ -20,7 +20,8 @@ export const sessionMiddleware = session({
   resave: false,
   saveUninitialized: false,
   cookie: {
-    secure: env.nodeEnv === "production",
+    // Secure whenever the request came in over HTTPS (see "trust proxy" in app.ts)
+    secure: "auto",
     httpOnly: true,
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
   },
