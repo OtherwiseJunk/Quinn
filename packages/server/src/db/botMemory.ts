@@ -102,22 +102,57 @@ export async function addMemories(
   cache.delete(cacheKey(guildId, subjectUserId));
 }
 
-/** Delete memories by IDs */
-export async function deleteMemories(ids: number[]): Promise<void> {
+/** Delete memories by IDs. IDs outside the guild are ignored. */
+export async function deleteMemories(guildId: string, ids: number[]): Promise<void> {
   if (ids.length === 0) return;
   await pool.query(
-    "DELETE FROM bot_memory WHERE id = ANY($1::int[])",
-    [ids]
+    "DELETE FROM bot_memory WHERE id = ANY($1::int[]) AND guild_id = $2",
+    [ids, guildId]
   );
-  // Clear entire cache since we don't know which guild/user combos were affected
+  // Clear entire cache since we don't know which users were affected
   cache.clear();
 }
 
-/** Update a single memory's content by ID */
-export async function updateMemory(id: number, content: string): Promise<void> {
+/**
+ * Replace a guild's memories with their merged versions, all or nothing.
+ * Merged entries skip the near-duplicate filter: their originals are being
+ * deleted, so dropping one would lose the information for good.
+ */
+export async function consolidateMemories(
+  guildId: string,
+  deleteIds: number[],
+  merged: { content: string; subjectUserId: string | null }[]
+): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    if (deleteIds.length > 0) {
+      await client.query(
+        "DELETE FROM bot_memory WHERE id = ANY($1::int[]) AND guild_id = $2",
+        [deleteIds, guildId]
+      );
+    }
+    for (const m of merged) {
+      await client.query(
+        "INSERT INTO bot_memory (guild_id, subject_user_id, content) VALUES ($1, $2, $3)",
+        [guildId, m.subjectUserId, m.content]
+      );
+    }
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  cache.clear();
+}
+
+/** Update a single memory's content by ID. An ID outside the guild is ignored. */
+export async function updateMemory(guildId: string, id: number, content: string): Promise<void> {
   await pool.query(
-    "UPDATE bot_memory SET content = $2, updated_at = NOW() WHERE id = $1",
-    [id, content]
+    "UPDATE bot_memory SET content = $2, updated_at = NOW() WHERE id = $1 AND guild_id = $3",
+    [id, content, guildId]
   );
   cache.clear();
 }
