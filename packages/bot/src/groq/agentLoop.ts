@@ -61,6 +61,32 @@ function extractFailedGeneration(err: unknown): string | undefined {
   return undefined;
 }
 
+type Salvage =
+  | { kind: "reply"; content: string; thought: string }
+  | { kind: "tool_call" }; // a raw tool call other than reply: must never be shown to users
+
+/** Recover a reply from a rejected generation. It may be prose, or the JSON of a tool call. */
+function salvageReply(err: unknown, proseThought: string): Salvage | undefined {
+  const text = extractFailedGeneration(err);
+  if (text === undefined) return undefined;
+  if (!/"name"\s*:\s*"\w+"/.test(text) || !/"(arguments|parameters)"\s*:/.test(text)) {
+    return { kind: "reply", content: text, thought: proseThought };
+  }
+  try {
+    const call = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as {
+      name?: string; arguments?: unknown; parameters?: unknown;
+    };
+    const args = call.arguments ?? call.parameters;
+    const validated = validateToolCall(call.name ?? "", typeof args === "string" ? args : JSON.stringify(args));
+    if (validated.ok && validated.call.name === "reply") {
+      return { kind: "reply", content: validated.call.args.content, thought: validated.call.args.thought };
+    }
+  } catch {
+    // malformed JSON: still a tool call, still not for users
+  }
+  return { kind: "tool_call" };
+}
+
 function applyActionTool(call: ValidatedToolCall, actions: ResolvedActions): string {
   switch (call.name) {
     case "reply":
@@ -126,14 +152,14 @@ export async function runAgentLoop(
     try {
       r = await deps.callModel(opts.orchestratorModel, convo, tools, toolChoice, TOOL_CALL_MAX_TEMPERATURE);
     } catch (err) {
-      const salvaged = extractFailedGeneration(err);
+      const salvaged = salvageReply(err, "(recovered: model answered in prose after tool results)");
       if (salvaged && toolActivity.length > 0 && actions.reply === undefined) {
-        console.warn(`[Quinn] agentLoop: tool_use_failed — salvaging prose answer as reply:\n${salvaged}`);
-        actions.reply = {
-          content: salvaged,
-          thought: "(recovered: model answered in prose after tool results)",
-          responseType: "reply",
-        };
+        if (salvaged.kind === "tool_call") {
+          console.warn("[Quinn] agentLoop: tool_use_failed on a raw tool call — forcing reply");
+          break; // exhausted stays true
+        }
+        console.warn(`[Quinn] agentLoop: tool_use_failed — salvaging answer as reply:\n${salvaged.content}`);
+        actions.reply = { content: salvaged.content, thought: salvaged.thought, responseType: "reply" };
         exhausted = false;
         break;
       }
@@ -293,28 +319,28 @@ async function forceReply(
 
   const finalMessages: ChatCompletionMessageParam[] = [
     ...convo,
-    { role: "user", content: "Wrap up now: call reply with your response. You may also react." },
+    { role: "user", content: "Wrap up now: call reply with your response. Your other actions are already done; reply is the only tool available." },
   ];
   const model = splitMode ? opts.replyModel : opts.orchestratorModel;
-  let r: RawCallResult;
-  try {
-    r = await deps.callModel(
-      model, finalMessages, finalTools,
-      { type: "function", function: { name: "reply" } },
-      TOOL_CALL_MAX_TEMPERATURE,
-    );
-  } catch (err) {
-    const salvaged = extractFailedGeneration(err);
-    if (salvaged) {
-      console.warn(`[Quinn] agentLoop: forced reply tool_use_failed — salvaging prose (${salvaged.length} chars)`);
-      actions.reply = {
-        content: salvaged,
-        thought: "(recovered: model answered in prose on the forced reply)",
-        responseType: "reply",
-      };
-      return;
+  let r: RawCallResult | undefined;
+  for (let attempt = 1; r === undefined; attempt++) {
+    try {
+      r = await deps.callModel(
+        model, finalMessages, finalTools,
+        { type: "function", function: { name: "reply" } },
+        TOOL_CALL_MAX_TEMPERATURE,
+      );
+    } catch (err) {
+      const salvaged = salvageReply(err, "(recovered: model answered in prose on the forced reply)");
+      if (!salvaged) throw err;
+      if (salvaged.kind === "reply") {
+        console.warn(`[Quinn] agentLoop: forced reply tool_use_failed — salvaging answer (${salvaged.content.length} chars)`);
+        actions.reply = { content: salvaged.content, thought: salvaged.thought, responseType: "reply" };
+        return;
+      }
+      console.warn(`[Quinn] agentLoop: forced reply attempt ${attempt} returned a raw non-reply tool call — discarded`);
+      if (attempt >= 2) return; // stay silent; without a reply a timeout is not applied either
     }
-    throw err;
   }
   usages.push(r.usage);
 

@@ -414,3 +414,49 @@ describe("runAgentLoop — split mode action consistency", () => {
     expect(actions.reply?.content).toBe("Tropical Punch, obviously.");
   });
 });
+
+describe("runAgentLoop — rejected raw tool calls", () => {
+  const RAW_TIMEOUT = '{"name": "timeout", "arguments": {\n  "user_id": "1",\n  "reason": "Abusive behavior"\n}}';
+
+  /** First call requests a timeout, second goes quiet, later calls are the forced replies. */
+  function timeoutThen(...forced: (() => RawCallResult)[]) {
+    let call = 0;
+    const callModel: AgentLoopDeps["callModel"] = async () => {
+      call++;
+      if (call === 1) return { content: null, toolCalls: [tc("timeout", { reason: "abuse" })], usage: usage() };
+      if (call === 2) return { content: null, toolCalls: [], usage: usage() };
+      return forced[call - 3]();
+    };
+    return { callModel, calls: () => call };
+  }
+  const reject = (text: string) => (): RawCallResult => { throw toolUseFailedError(text); };
+
+  it("never posts the JSON, and retries the forced reply", async () => {
+    const m = timeoutThen(reject(RAW_TIMEOUT), () => ({
+      content: null,
+      toolCalls: [tc("reply", { content: "Knock it off.", thought: "t", response_type: "reply" })],
+      usage: usage(),
+    }));
+    const result = await runAgentLoop(
+      [{ role: "user", content: "hi" }], { orchestratorModel: "m", replyModel: "m" }, { callModel: m.callModel },
+    );
+    expect(result.actions.reply?.content).toBe("Knock it off.");
+  });
+
+  it("stays silent after two raw tool calls", async () => {
+    const m = timeoutThen(reject(RAW_TIMEOUT), reject(RAW_TIMEOUT));
+    const result = await runAgentLoop(
+      [{ role: "user", content: "hi" }], { orchestratorModel: "m", replyModel: "m" }, { callModel: m.callModel },
+    );
+    expect(result.actions.reply).toBeUndefined();
+    expect(m.calls()).toBe(4);
+  });
+
+  it("unwraps a raw reply call instead of posting its JSON", async () => {
+    const m = timeoutThen(reject('{"name": "reply", "arguments": {"content": "Stop that.", "thought": "t"}}'));
+    const result = await runAgentLoop(
+      [{ role: "user", content: "hi" }], { orchestratorModel: "m", replyModel: "m" }, { callModel: m.callModel },
+    );
+    expect(result.actions.reply?.content).toBe("Stop that.");
+  });
+});
