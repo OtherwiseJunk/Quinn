@@ -17,19 +17,23 @@ describe("calculateTypingDelay", () => {
     expect(result).toBeGreaterThanOrEqual(500);
   });
 
-  it("returns <= 15000ms for very long content", () => {
-    const result = calculateTypingDelay(10_000);
-    expect(result).toBeLessThanOrEqual(15_000);
+  it("takes 50ms per character up to 8 seconds", () => {
+    expect(calculateTypingDelay(100)).toBe(5_000);
+    expect(calculateTypingDelay(160)).toBe(8_000);
+  });
+
+  it("approaches 9 seconds without ever reaching it", () => {
+    Math.random = () => 1; // the most variance
+    const delays = [170, 200, 450, 1230, 4_000, 100_000].map(calculateTypingDelay);
+    expect(delays).toEqual(delays.toSorted((a, b) => a - b));
+    expect(new Set(delays).size).toBe(delays.length);
+    expect(delays[0]).toBeGreaterThan(8_000);
+    expect(delays.at(-1)).toBeLessThan(9_000);
   });
 
   it("scales with content length", () => {
     const short = calculateTypingDelay(5);
     const long = calculateTypingDelay(100);
     expect(long).toBeGreaterThan(short);
-  });
-
-  it("returns exactly base value when Math.random is 0.5 (no variance)", () => {
-    // base = 10 * 50 = 500, variance = 0, clamped to [500, 15000] → 500
-    expect(calculateTypingDelay(10)).toBe(500);
   });
 });
