@@ -148,7 +148,7 @@ export function createServer(query: Query): McpServer {
   server.registerTool("find_anomalies", {
     description:
       "Turns worth investigating, with counts per flag. Flags: cutoff (hit the token cap), rejected_call (Groq refused the generation), " +
-      "model_error, invalid_tool_call, forced_reply, sandbox_failed (E2B itself failed), code_error (Quinn's code raised an error), blocked_reply (word filter), unexplained_silence, discipline, error, slow.",
+      "model_error, invalid_tool_call, forced_reply, search_failed, sandbox_failed (E2B itself failed), code_error (Quinn's code raised an error), unrun_code_claim (a reply was sent back for describing output of code that never ran), blocked_reply (word filter), unexplained_silence, discipline, error, slow.",
     annotations: readOnly,
     inputSchema: { ...timeRange, limit: z.number().int().min(1).max(100).default(30) },
   }, async (a) => {

@@ -47,6 +47,19 @@ export interface AgentLoopResult {
 }
 
 const RESULT_TOOLS = new Set(["run_code", "web_search"]);
+
+const CODE_BLOCK_RE = /```[\s\S]*?(?:```|$)/g;
+const RUN_CLAIM_RE = /\b(?:ran|running|executed|executing|outputs?|results?|yields)\b/i;
+
+/**
+ * Whether a reply shows code and talks about its output. The model does this without
+ * running anything, even when told not to, and the code it shows can be broken.
+ * Too eager on purpose: a false alarm only costs one extra model call.
+ */
+export function claimsCodeRan(content: string): boolean {
+  const prose = content.replace(CODE_BLOCK_RE, "");
+  return prose !== content && RUN_CLAIM_RE.test(prose);
+}
 const REPLY_TOOLS = new Set(["reply", "request_reply"]);
 
 /**
@@ -145,6 +158,7 @@ export async function runAgentLoop(
   let e2bDurationMs: number | undefined;
   let e2bSuccess: boolean | undefined;
   let statusSent = false;
+  let claimRejected = false;
   let exhausted = true;
   let lastBatchProducedResults = false;
 
@@ -236,6 +250,22 @@ export async function runAgentLoop(
         continue;
       }
 
+      // Rule: no presenting output of code that never ran. Sent back once, then let through.
+      if (call.name === "reply" && e2bDurationMs === undefined && !claimRejected && claimsCodeRan(call.args.content)) {
+        claimRejected = true;
+        traceFlag("unrun_code_claim");
+        console.warn(`[Quinn] agentLoop step ${step}: reply sent back, it describes output of code that never ran`);
+        pushResult(
+          "Reply NOT sent: it shows code and describes its output, but you never ran it. " +
+          (deps.executeCode
+            ? "If the user asked you to run it, or you want to state its output, call run_code with exactly that code now, then reply with the real output. Otherwise "
+            : "You can't run code right now, so ") +
+          "reply again without stating or implying that you ran it."
+        );
+        batchProducedResults = true;
+        continue;
+      }
+
       if (call.name === "run_code" && deps.executeCode) {
         const codeResult = await deps.executeCode(call.args.language, call.args.code);
         traceEvent("run_code", { ...call.args, result: codeResult });
@@ -257,7 +287,20 @@ export async function runAgentLoop(
       }
 
       if (call.name === "web_search" && deps.webSearch) {
-        const searchResult = await deps.webSearch(call.args.query);
+        const query = call.args.query;
+        const searchResult = await deps.webSearch(query).catch((err: unknown) => {
+          traceFlag("search_failed");
+          traceEvent("web_search_error", { query, message: String(err) });
+          console.error(`[Quinn] agentLoop: web_search "${query}" failed:`, err);
+          return undefined;
+        });
+        if (searchResult === undefined) {
+          const failure = `Web search for "${query}" failed, so there are NO results. Tell the user the search failed. Do NOT make up results or links.`;
+          toolActivity.push(failure);
+          pushResult(failure);
+          batchProducedResults = true;
+          continue;
+        }
         console.log(
           `[Quinn] agentLoop: web_search "${call.args.query}" → ${searchResult.length} chars\n` +
           `--- result head ---\n${searchResult.slice(0, 400)}`

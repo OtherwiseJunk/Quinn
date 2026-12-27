@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { runAgentLoop, type AgentLoopDeps } from "../agentLoop.js";
+import { claimsCodeRan, runAgentLoop, type AgentLoopDeps } from "../agentLoop.js";
 import type { RawCallResult } from "../groqClient.js";
 import type { ChatCompletionMessageParam } from "groq-sdk/resources/chat/completions";
 
@@ -473,5 +473,61 @@ describe("runAgentLoop — stay_silent", () => {
     expect(result.actions.reply).toBeUndefined();
     expect(result.actions.silence?.thought).toBe("They're chatting with each other.");
     expect(result.actions.react?.emoji).toBe("👀");
+  });
+});
+
+describe("runAgentLoop — failing web search", () => {
+  it("still replies, and tells the model there are no results", async () => {
+    const m = scriptedModel([
+      { toolCalls: [tc("web_search", { query: "xkcd" })] },
+      { toolCalls: [tc("reply", { content: "search is down", thought: "oh well", response_type: "reply" })] },
+    ]);
+    const result = await runAgentLoop(BASE, OPTS, {
+      callModel: m.callModel,
+      webSearch: async () => { throw new Error("404 model_not_found"); },
+    });
+    expect(result.actions.reply?.content).toBe("search is down");
+    const toolMsg = m.requests[1].messages.find((msg) => msg.role === "tool");
+    expect(toolMsg?.content as string).toContain("NO results");
+  });
+});
+
+describe("runAgentLoop — claims about code that never ran", () => {
+  const code = "```python\nprint(6*7)\n```";
+  const fake = tc("reply", { content: `Here you go:\n${code}\nRunning it gives:\n\`41\``, thought: "easy", response_type: "reply" });
+  const real = tc("reply", { content: `${code}\nRunning it gives 42`, thought: "ran it", response_type: "reply" });
+
+  it("sends the reply back so the code gets run", async () => {
+    const m = scriptedModel([
+      { toolCalls: [fake] },
+      { toolCalls: [tc("run_code", { language: "python", code: "print(6*7)" })] },
+      { toolCalls: [real] },
+    ]);
+    const result = await runAgentLoop(BASE, OPTS, { callModel: m.callModel, executeCode: async () => fakeCodeResult() });
+    expect(result.actions.reply?.content).toContain("gives 42");
+    expect(m.requests).toHaveLength(3);
+    expect(m.requests[1].toolChoice).toBe("required");
+    const toolMsg = m.requests[1].messages.find((msg) => msg.role === "tool");
+    expect(toolMsg?.content as string).toContain("call run_code");
+  });
+
+  it("only sends it back once, and doesn't suggest run_code when it's unavailable", async () => {
+    const m = scriptedModel([{ toolCalls: [fake] }]);
+    const result = await runAgentLoop(BASE, OPTS, { callModel: m.callModel });
+    expect(result.actions.reply?.content).toContain("Running it gives");
+    expect(m.requests).toHaveLength(2);
+    const toolMsg = m.requests[1].messages.find((msg) => msg.role === "tool");
+    expect(toolMsg?.content as string).not.toContain("call run_code");
+  });
+
+  it.each([
+    [`${code}\nRunning it gives the 25 primes:`, true],
+    [`${code}\nResult (truncated):\n- 1229`, true],
+    [`Here's the script plus the result for N = 100:\n${code}`, true],
+    [`Here's a script:\n${code}\nHave fun!`, false],
+    ["```python\nprint(result)\n```", false],
+    ["I went running and the results were bad", false],
+  ])("%j → %p", (content, expected) => {
+    expect(claimsCodeRan(content)).toBe(expected);
   });
 });
