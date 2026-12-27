@@ -35,6 +35,7 @@ import { sampleRandom } from "@quinn/shared";
 import type { GroqRequestContext, BotMemory, JournalEntry, NewJournalEntry, ResolvedChannelConfig, ResolvedActions } from "@quinn/shared";
 import { env } from "../env.js";
 import { resolveUserPronounSet, replacePronouns, pronounLabel, PronounSet } from "./pronounResolver.js";
+import { runTurn, startRecording, traceFlag, traceResult } from "../trace/trace.js";
 import { describeTurn } from "./journalActions.js";
 import { listEmojiNames, renderCustomEmojis, resolveReaction } from "./customEmojis.js";
 
@@ -311,6 +312,7 @@ async function sendResponse(
     containsForbiddenWord(reply.content, config.forbiddenWords)
   ) {
     console.warn(`[Quinn] ${label}: discarded response (forbidden word in output)`);
+    traceFlag("blocked_reply");
     return "tried to reply but the word filter blocked it";
   }
 
@@ -338,10 +340,35 @@ async function sendResponse(
   return "replied";
 }
 
-export async function processMessage(
+function authorName(message: Message): string {
+  return message.member?.displayName ?? message.author.displayName ?? message.author.username;
+}
+
+export function processMessage(
   message: Message,
   botMentioned: boolean,
   skipHistory = false,
+): Promise<void> {
+  const channel = message.channel as TextChannel;
+  return runTurn(
+    {
+      guildId: message.guildId ?? "",
+      channelId: message.channelId,
+      parentId: channel.parentId ?? null,
+      channelName: channel.name,
+      userId: message.author.id,
+      userName: authorName(message),
+      messageId: message.id,
+      message: message.content,
+    },
+    () => processTurn(message, botMentioned, skipHistory),
+  );
+}
+
+async function processTurn(
+  message: Message,
+  botMentioned: boolean,
+  skipHistory: boolean,
 ): Promise<void> {
   const { guildId, channelId } = message;
   if (!guildId) return;
@@ -359,6 +386,7 @@ export async function processMessage(
 
     const config = await getResolvedConfig(guildId, channelId);
     if (!shouldRespond(config, botMentioned)) return;
+    startRecording();
 
     console.log(
       `[Quinn] ${label}: processing (mentioned=${botMentioned}, respondToAll=${config.respondToAll})`
@@ -369,6 +397,7 @@ export async function processMessage(
       containsForbiddenWord(message.content, config.forbiddenWords)
     ) {
       console.log(`[Quinn] ${label}: blocked (forbidden word in input)`);
+      traceResult({ actions: ["refused: message contained a forbidden word"] });
       await message.reply(config.forbiddenWordReply).catch(() => {});
       return;
     }
@@ -483,7 +512,7 @@ export async function processMessage(
     const thought = actions.reply?.thought ?? actions.silence?.thought ?? null;
     const entry: NewJournalEntry = {
       userId: message.author.id,
-      userName: message.member?.displayName ?? message.author.displayName ?? message.author.username,
+      userName: authorName(message),
       message: message.content.slice(0, JOURNAL_MESSAGE_CHARS),
       thought: thought?.slice(0, JOURNAL_THOUGHT_CHARS) ?? null,
       actions: describeTurn(actions, {
@@ -494,6 +523,9 @@ export async function processMessage(
       }),
       isDiscipline: discipline?.applied ?? false,
     };
+    traceResult({ thought, reply: actions.reply?.content ?? null, actions: entry.actions });
+    if (entry.isDiscipline) traceFlag("discipline");
+    if (!actions.reply && !actions.silence && !actions.react) traceFlag("unexplained_silence");
     logJournal(
       channel.name,
       entry.isDiscipline ? "journal + discipline write" : "journal write",
@@ -501,6 +533,8 @@ export async function processMessage(
     );
     await addJournalEntry(guildId, channelId, entry).catch((err) => console.error(`[Quinn] ${label}: failed to write journal:`, err));
   } catch (err) {
+    traceFlag("error");
+    traceResult({ error: err instanceof Error ? (err.stack ?? err.message) : String(err) });
     console.error(`[Quinn] ${label}: error processing message:`, err);
   } finally {
     const queued = unlock(channelId);

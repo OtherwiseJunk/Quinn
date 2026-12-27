@@ -18,8 +18,9 @@ import {
   updateMemory,
   consolidateMemories,
 } from "../db/botMemory.js";
-import type { NewJournalEntry } from "@quinn/shared";
+import type { LogLine, NewJournalEntry, TurnTrace } from "@quinn/shared";
 import { getJournal, addJournalEntry } from "../db/journal.js";
+import { insertTrace, insertLogs } from "../db/traces.js";
 import { insertUsage } from "../db/apiUsage.js";
 
 const router = Router();
@@ -199,6 +200,19 @@ router.post("/guilds/:guildId/channels/:channelId/journal", asyncHandler(async (
     return;
   }
   await addJournalEntry(req.params.guildId, req.params.channelId, entry);
+  res.status(201).json({ ok: true });
+}));
+
+/** Store a full turn trace for debugging */
+router.post("/traces", asyncHandler(async (req, res) => {
+  await insertTrace(req.body as TurnTrace);
+  res.status(201).json({ ok: true });
+}));
+
+/** Store a batch of the bot's console output */
+router.post("/logs", asyncHandler(async (req, res) => {
+  const { lines } = req.body as { lines: LogLine[] };
+  await insertLogs("bot", lines);
   res.status(201).json({ ok: true });
 }));
 

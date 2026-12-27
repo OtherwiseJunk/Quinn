@@ -3,6 +3,9 @@ import { importx } from "@discordx/importer";
 import { bot } from "./client.js";
 import { env } from "./env.js";
 import { runConsolidation } from "./cron/memoryConsolidation.js";
+import { setupTracing } from "./trace/setup.js";
+
+setupTracing();
 
 function scheduleConsolidation() {
   const now = new Date();

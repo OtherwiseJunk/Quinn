@@ -7,6 +7,7 @@ COPY tsconfig.base.json ./
 COPY packages/shared ./packages/shared
 COPY packages/server ./packages/server
 # --frozen-lockfile needs the manifest of every workspace in bun.lock
+COPY packages/mcp/package.json ./packages/mcp/
 COPY packages/bot/package.json ./packages/bot/
 COPY packages/ui/package.json ./packages/ui/
 

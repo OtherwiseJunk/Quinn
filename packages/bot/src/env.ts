@@ -21,6 +21,10 @@ export const env = {
   groqOrchestratorModel: process.env.GROQ_ORCHESTRATOR_MODEL || DEFAULT_MODEL,
   groqReplyModel: process.env.GROQ_REPLY_MODEL || DEFAULT_MODEL,
   groqConsolidationModel: process.env.GROQ_CONSOLIDATION_MODEL || DEFAULT_MODEL,
+  // Channels or categories whose messages are never stored for debugging
+  traceExcludedIds: new Set(
+    (process.env.TRACE_EXCLUDED_CHANNELS ?? "").split(",").map((id) => id.trim()).filter(Boolean)
+  ),
   // Off by default: the only vision-capable Groq model left is priced out of
   // reach for us. Only turn this on with a vision model in every model slot —
   // image parts sent to a text-only model make Groq reject the whole request.

@@ -5,6 +5,7 @@ import type { RawCallResult, GroqUsage } from "./groqClient.js";
 import type { CodeResult } from "../e2b/sandbox.js";
 import { formatCodeResult } from "../e2b/sandbox.js";
 import { buildToolRegistry, validateToolCall, type ValidatedToolCall } from "./tools.js";
+import { traceEvent, traceFlag } from "../trace/trace.js";
 import { stripImages } from "./buildMessages.js";
 
 export const MAX_STEPS = 4;
@@ -208,6 +209,7 @@ export async function runAgentLoop(
         convo.push({ role: "tool", tool_call_id: rawCall.id, content });
 
       if (!offeredTools.has(rawCall.name)) {
+        traceFlag("invalid_tool_call");
         console.warn(`[Quinn] agentLoop: tool '${rawCall.name}' was not offered in this request`);
         pushResult(`Error: tool '${rawCall.name}' is not available. Use one of the offered tools.`);
         continue;
@@ -215,6 +217,7 @@ export async function runAgentLoop(
 
       const validated = validateToolCall(rawCall.name, rawCall.arguments);
       if (!validated.ok) {
+        traceFlag("invalid_tool_call");
         console.warn(`[Quinn] agentLoop: invalid ${rawCall.name} call: ${validated.error}`);
         pushResult(`Error: ${validated.error}. Fix the arguments and try again.`);
         continue;
@@ -235,6 +238,7 @@ export async function runAgentLoop(
 
       if (call.name === "run_code" && deps.executeCode) {
         const codeResult = await deps.executeCode(call.args.language, call.args.code);
+        traceEvent("run_code", { ...call.args, result: codeResult });
         e2bDurationMs = (e2bDurationMs ?? 0) + codeResult.durationMs;
         e2bSuccess = codeResult.success && (e2bSuccess ?? true);
         console.log(
@@ -289,6 +293,7 @@ export async function runAgentLoop(
     replyRequested === undefined;
 
   if (needsForcedReply && !(exhausted && actions.timeout === undefined && usages.length === 0)) {
+    traceFlag("forced_reply");
     await forceReply(convo, opts, deps, actions, usages, splitMode);
   } else if (splitMode && replyRequested) {
     const generated = await generateSplitReply(messages, toolActivity, actions, opts, deps, usages);

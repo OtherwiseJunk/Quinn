@@ -5,6 +5,8 @@ import type {
   BotMemory,
   Journal,
   NewJournalEntry,
+  TurnTrace,
+  LogLine,
 } from "@quinn/shared";
 import { env } from "../env.js";
 
@@ -215,4 +217,12 @@ export async function addJournalEntry(
   entry: NewJournalEntry,
 ): Promise<void> {
   await post(`/guilds/${guildId}/channels/${channelId}/journal`, entry);
+}
+
+export async function sendTrace(trace: TurnTrace): Promise<void> {
+  await post("/traces", trace);
+}
+
+export async function sendLogs(lines: LogLine[]): Promise<void> {
+  await post("/logs", { lines });
 }
