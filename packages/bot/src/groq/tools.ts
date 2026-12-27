@@ -114,7 +114,7 @@ const SCHEDULE_MESSAGE = tool(
 
 const RUN_CODE = tool(
   "run_code",
-  "Execute code in a sandbox. Use ONLY for genuine computation, data processing, or complex logic you cannot do in your head. Never for simple arithmetic, string formatting, or restating known values — execution is expensive.",
+  "Execute code in a sandbox and get its real output. ALWAYS call this before replying when the user asks you to run code, even if you already know the answer. Also use it for computation or data processing you cannot do reliably in your head. Not for simple arithmetic or string formatting nobody asked you to run.",
   {
     language: { type: "string", enum: ["python", "javascript", "bash"] },
     code: { type: "string" },
