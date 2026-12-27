@@ -355,7 +355,7 @@ export function processMessage(
     {
       guildId: message.guildId ?? "",
       channelId: message.channelId,
-      parentId: channel.parentId ?? null,
+      parentIds: [channel.parentId, channel.parent?.parentId].filter((id) => typeof id === "string"),
       channelName: channel.name,
       userId: message.author.id,
       userName: authorName(message),

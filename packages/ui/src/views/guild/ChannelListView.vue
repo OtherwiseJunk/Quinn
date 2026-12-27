@@ -8,6 +8,7 @@ import { useChannelConfigStore } from "../../stores/channelConfig.js";
 import { useAuthStore } from "../../stores/auth.js";
 import { useCurrentGuild } from "../../composables/useCurrentGuild.js";
 import { channelsApi } from "../../api/channels.js";
+import { channelLabel } from "../../utils/channels.js";
 import type { DiscordChannel } from "@quinn/shared";
 
 const store = useChannelConfigStore();
@@ -22,12 +23,6 @@ onMounted(async () => {
   channelsApi.listDiscord(guildId.value)
     .then((ch) => { discordChannels.value = ch; })
     .catch(() => {}); // dropdown handles its own error state
-});
-
-const nameMap = computed(() => {
-  const m = new Map<string, string>();
-  for (const ch of discordChannels.value) m.set(ch.id, ch.name);
-  return m;
 });
 
 const configuredChannels = computed(() =>
@@ -49,12 +44,12 @@ const configuredChannels = computed(() =>
 
     <h1 class="page-title">Channel Overrides</h1>
     <p class="page-desc">
-      Select a channel to configure per-channel settings. Only channels with overrides appear
-      below — Quinn uses server defaults for all others.
+      Select a channel or thread to give it its own settings. Only those with overrides appear
+      below — Quinn uses server defaults for all others. Threads don't use their channel's settings.
     </p>
 
     <div class="add-row">
-      <span class="add-label">Configure channel:</span>
+      <span class="add-label">Configure channel or thread:</span>
       <ChannelSelectorDropdown
         :guild-id="guildId"
         :target-route="(channelId) => `/guilds/${guildId}/channels/${channelId}`"
@@ -69,7 +64,7 @@ const configuredChannels = computed(() =>
         class="channel-row"
       >
         <span class="channel-row__name">
-          # {{ nameMap.get(channelId) ?? channelId }}
+          # {{ channelLabel(channelId, discordChannels) ?? channelId }}
         </span>
         <span class="channel-row__arrow">›</span>
       </RouterLink>

@@ -13,6 +13,7 @@ import { listForbiddenUsers, addForbiddenUser, removeForbiddenUser } from "../db
 import { isContextMuted, muteContext, unmuteContext } from "../db/contextMutedUsers.js";
 import { getConfiguredUsers } from "../db/configuredUsers.js";
 import { getTimeoutStatus, clearBotTimeout, setDisciplineLevel } from "../db/botTimeouts.js";
+import { listChannelsAndThreads, DiscordApiError } from "../lib/discordChannels.js";
 import { resolveDisplayNames } from "../lib/discordMembers.js";
 import { env } from "../config.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
@@ -28,29 +29,21 @@ router.get("/discord-channels", asyncHandler(async (req: Request<GuildParams>, r
     res.status(501).json({ error: "DISCORD_BOT_TOKEN not configured on the server" });
     return;
   }
-  const response = await fetch(
-    `https://discord.com/api/v10/guilds/${req.params.guildId}/channels`,
-    { headers: { Authorization: `Bot ${env.discordBotToken}` } }
-  );
-  if (!response.ok) {
+  const configs = await listChannelConfigs(req.params.guildId);
+  try {
+    res.json(await listChannelsAndThreads(
+      req.params.guildId,
+      configs.map((c) => c.channelId),
+      (path) => fetch(`https://discord.com/api/v10${path}`, {
+        headers: { Authorization: `Bot ${env.discordBotToken}` },
+      }),
+    ));
+  } catch (err) {
+    if (!(err instanceof DiscordApiError)) throw err;
     // Never forward Discord's status code — a Discord 401 would trick
     // the client into thinking the *user* isn't authenticated.
-    const discordBody = await response.json().catch(() => ({}));
-    res.status(502).json({
-      error: `Discord API error (${response.status}): ${(discordBody as { message?: string }).message ?? "unknown"}`,
-    });
-    return;
+    res.status(502).json({ error: err.message });
   }
-  const channels = (await response.json()) as Array<{
-    id: string;
-    name: string;
-    type: number;
-    parent_id: string | null;
-    position: number;
-  }>;
-  // Types: 0=text, 5=announcement, 4=category
-  const relevant = channels.filter((c) => c.type === 0 || c.type === 5 || c.type === 4);
-  res.json(relevant);
 }));
 
 // --- Server config ---

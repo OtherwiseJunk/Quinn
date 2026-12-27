@@ -5,7 +5,7 @@ import {
 } from "../trace.js";
 
 const info = {
-  guildId: "g", channelId: "c1", parentId: "cat", channelName: "general",
+  guildId: "g", channelId: "c1", parentIds: ["parent", "cat"], channelName: "general",
   userId: "u", userName: "Bob", messageId: "m", message: "hi",
 };
 
@@ -40,7 +40,7 @@ describe("turn tracing", () => {
   it("stores nothing for ignored messages or excluded channels and categories", async () => {
     const sent = setup(["cat"]);
     await runTurn(info, async () => { startRecording(); traceEvent("x", {}); expect(currentTurnForLogs()).toBe("skip"); });
-    await runTurn({ ...info, parentId: null }, async () => { traceEvent("x", {}); expect(currentTurnForLogs()).toBeNull(); });
+    await runTurn({ ...info, parentIds: [] }, async () => { traceEvent("x", {}); expect(currentTurnForLogs()).toBeNull(); });
     expect(sent).toHaveLength(0);
   });
 

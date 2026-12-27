@@ -33,13 +33,16 @@ export function configureTracing(c: TracingConfig | undefined): void {
 export type TurnInfo = Pick<
   TurnTrace,
   "guildId" | "channelId" | "channelName" | "userId" | "userName" | "messageId" | "message"
-> & { parentId: string | null };
+> & {
+  /** The channel's category or, for a thread, its channel and that channel's category. */
+  parentIds: string[];
+};
 
 export function runTurn(info: TurnInfo, fn: () => Promise<void>): Promise<void> {
   const cfg = config;
   if (!cfg) return fn();
 
-  const { parentId, ...rest } = info;
+  const { parentIds, ...rest } = info;
   const startedMs = Date.now();
   const state: TurnState = {
     trace: {
@@ -55,7 +58,7 @@ export function runTurn(info: TurnInfo, fn: () => Promise<void>): Promise<void> 
       events: [],
     },
     startedMs,
-    excluded: cfg.excludedIds.has(info.channelId) || (parentId !== null && cfg.excludedIds.has(parentId)),
+    excluded: [info.channelId, ...parentIds].some((id) => cfg.excludedIds.has(id)),
     recording: false,
     flags: new Set(),
     lastMessages: [],
