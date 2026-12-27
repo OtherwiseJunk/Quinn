@@ -476,7 +476,25 @@ describe("runAgentLoop — stay_silent", () => {
   });
 });
 
-describe("runAgentLoop — failing web search", () => {
+describe("runAgentLoop — web search", () => {
+  it.each([[true, "fetch the live page with run_code"], [false, "may be out of date"]])(
+    "warns that results can be old (run_code available: %p)",
+    async (canRunCode, expected) => {
+      const m = scriptedModel([
+        { toolCalls: [tc("web_search", { query: "latest xkcd" })] },
+        { toolCalls: [tc("reply", { content: "3326", thought: "found", response_type: "reply" })] },
+      ]);
+      await runAgentLoop(BASE, OPTS, {
+        callModel: m.callModel,
+        webSearch: async () => "Latest: 3326",
+        executeCode: canRunCode ? async () => fakeCodeResult() : undefined,
+      });
+      const toolMsg = m.requests[1].messages.find((msg) => msg.role === "tool");
+      expect(toolMsg?.content as string).toContain("Latest: 3326");
+      expect(toolMsg?.content as string).toContain(expected);
+    },
+  );
+
   it("still replies, and tells the model there are no results", async () => {
     const m = scriptedModel([
       { toolCalls: [tc("web_search", { query: "xkcd" })] },

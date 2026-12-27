@@ -305,7 +305,11 @@ export async function runAgentLoop(
           `[Quinn] agentLoop: web_search "${call.args.query}" → ${searchResult.length} chars\n` +
           `--- result head ---\n${searchResult.slice(0, 400)}`
         );
-        const formatted = `Web search results for "${call.args.query}":\n${searchResult}`;
+        // Said here as well as in the rules: right before replying is when the model listens
+        const warning = deps.executeCode
+          ? "\n\nWARNING: these pages can be weeks-old copies, even if they say \"latest\". If the user wants what is newest or current on a specific site, don't reply yet: fetch the live page with run_code first."
+          : "\n\nWARNING: these pages can be weeks-old copies, even if they say \"latest\". If the user wants what is newest or current, tell them this may be out of date.";
+        const formatted = `Web search results for "${call.args.query}":\n${searchResult}${warning}`;
         toolActivity.push(formatted);
         pushResult(formatted);
         batchProducedResults = true;

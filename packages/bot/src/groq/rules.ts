@@ -1,4 +1,4 @@
-import { isCodeExecutionEnabled } from "../e2b/sandbox.js";
+import { isCodeExecutionEnabled, MAX_OUTPUT_CHARS } from "../e2b/sandbox.js";
 
 /**
  * Rules tied to how the bot works: tools, memory, safety. They live in code so
@@ -20,7 +20,7 @@ const RULES = [
 ];
 
 const CODE_EXECUTION_RULE =
-  "CODE EXECUTION: Use run_code when someone asks you to run code, or for real computation or data processing you can't do reliably in your head. For looking things up, use web_search, but it can show copies of pages that are weeks old. When someone wants what a specific page says right now (the latest post, a price, a score), fetch that page with run_code instead: the sandbox has internet access, so use Python requests with a timeout and print only the part you need. Never say or imply you ran code unless run_code gave you the result. If run_code fails, say it failed.";
+  `CODE EXECUTION: Use run_code when someone asks you to run code, or for real computation or data processing you can't do reliably in your head. For looking things up, use web_search, but it can show copies of pages that are weeks old. When someone wants what a specific page says right now (the latest post, a price, a score), fetch that page with run_code instead: the sandbox has internet access, so use Python requests with a timeout and print the text you need, not the raw HTML. To summarize or discuss an article, print ALL of its text (up to ${MAX_OUTPUT_CHARS} characters fit), never just the start. If you only read part of it, say so. Never say or imply you ran code unless run_code gave you the result. If run_code fails, say it failed.`;
 
 const NO_CODE_EXECUTION_RULE =
   "CODE EXECUTION: You can't run code right now. You can write code, but never say or imply that you ran or tested it. If asked to run something, say you can't; you may give the output you expect, clearly labeled as worked out by hand.";

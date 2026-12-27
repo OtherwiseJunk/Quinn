@@ -1,15 +1,11 @@
 import Groq from "groq-sdk";
 import type { ChatCompletionMessageParam } from "groq-sdk/resources/chat/completions";
 import { env } from "../env.js";
-
-export interface ConsolidationUsage {
-  promptTokens: number;
-  completionTokens: number;
-}
+import { cachedTokenCount, type GroqUsage } from "./groqClient.js";
 
 export interface ConsolidationResult {
   content: string;
-  usage: ConsolidationUsage;
+  usage: GroqUsage;
 }
 
 const groq = new Groq({ apiKey: env.groqApiKey });
@@ -40,7 +36,9 @@ export async function callConsolidation(
   return {
     content: raw,
     usage: {
+      model: env.groqConsolidationModel,
       promptTokens: usage?.prompt_tokens ?? 0,
+      cachedTokens: cachedTokenCount(usage),
       completionTokens: usage?.completion_tokens ?? 0,
     },
   };

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "bun:test";
 import { PROFIT_MARGIN, PLATFORM_FEE_MULTIPLIER } from "@quinn/shared";
-import { estimateCost } from "../usageMeter.js";
+import { estimateCost, memoryCleanupUsage } from "../usageMeter.js";
 
 const GROQ_INPUT_RATE = 0.11 / 1_000_000;
 const GROQ_OUTPUT_RATE = 0.34 / 1_000_000;
@@ -55,7 +55,20 @@ describe("estimateCost", () => {
   it("prices gpt-oss-120b tokens at its own rate", () => {
     const scout = estimateCost([{ model: "meta-llama/llama-4-scout-17b-16e-instruct", promptTokens: 1_000_000, completionTokens: 0 }]);
     const oss = estimateCost([{ model: "openai/gpt-oss-120b", promptTokens: 1_000_000, completionTokens: 0 }]);
-    expect(oss).toBeGreaterThan(scout); // $0.15 vs $0.11 input
+    expect(oss).toBeGreaterThan(scout);
+    expect(oss).toBeCloseTo(0.33 * MULTIPLIER, 8);
+  });
+
+  it("charges cached prompt tokens at the cached rate", () => {
+    const usage = [{ model: "openai/gpt-oss-120b", promptTokens: 1_000_000, cachedTokens: 400_000, completionTokens: 0 }];
+    expect(estimateCost(usage)).toBeCloseTo((0.6 * 0.33 + 0.4 * 0.17) * MULTIPLIER, 8);
+  });
+
+  it("bills memory cleanup to its server, with the usual markup", () => {
+    const usage = { model: "openai/gpt-oss-120b", promptTokens: 2000, completionTokens: 500 };
+    expect(memoryCleanupUsage("guild1", usage)).toMatchObject({
+      guildId: "guild1", groqCalls: 1, groqPromptTokens: 2000, estimatedCostUsd: estimateCost([usage]),
+    });
   });
 
   it("prices unknown models at the default model's rate", () => {

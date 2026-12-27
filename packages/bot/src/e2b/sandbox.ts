@@ -2,7 +2,8 @@ import { CommandExitError, Sandbox } from "@e2b/code-interpreter";
 import { env } from "../env.js";
 
 const EXECUTION_TIMEOUT = 15_000;
-const MAX_OUTPUT_CHARS = 4_000;
+// Enough for a whole article, about 4k tokens
+export const MAX_OUTPUT_CHARS = 16_000;
 
 export interface CodeResult {
   success: boolean;

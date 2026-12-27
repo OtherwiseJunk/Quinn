@@ -1,7 +1,7 @@
 import Groq from "groq-sdk";
 import { env } from "../env.js";
 import { traceEvent } from "../trace/trace.js";
-import type { GroqUsage } from "./groqClient.js";
+import { cachedTokenCount, type GroqUsage } from "./groqClient.js";
 
 const groq = new Groq({ apiKey: env.groqApiKey });
 
@@ -47,6 +47,7 @@ export async function webSearch(query: string): Promise<{ text: string; usage: G
     usage: {
       model: SEARCH_MODEL,
       promptTokens: usage?.prompt_tokens ?? 0,
+      cachedTokens: cachedTokenCount(usage),
       completionTokens: usage?.completion_tokens ?? 0,
     },
   };
