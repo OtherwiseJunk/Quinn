@@ -114,7 +114,7 @@ const SCHEDULE_MESSAGE = tool(
 
 const RUN_CODE = tool(
   "run_code",
-  "Execute code in a sandbox and get its real output. ALWAYS call this before replying when the user asks you to run code, even if you already know the answer. Also use it for computation or data processing you cannot do reliably in your head. Not for simple arithmetic or string formatting nobody asked you to run.",
+  "Execute code in a sandbox and get its real output. ALWAYS call this before replying when the user asks you to run code, even if you already know the answer. Also use it for computation or data processing you cannot do reliably in your head. It has internet access, so it can fetch the live version of a web page. Not for simple arithmetic or string formatting nobody asked you to run.",
   {
     language: { type: "string", enum: ["python", "javascript", "bash"] },
     code: { type: "string" },
@@ -124,7 +124,7 @@ const RUN_CODE = tool(
 
 const WEB_SEARCH = tool(
   "web_search",
-  "Search the web for current information you don't know. Results include citations.",
+  "Search the web for information you don't know. Results include source links, but can be weeks out of date.",
   { query: { type: "string", description: "What to search for" } },
   ["query"],
 );
