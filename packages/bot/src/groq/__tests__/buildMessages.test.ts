@@ -5,6 +5,7 @@ mock.module("../../env.js", () => ({ env: fakeEnv }));
 
 // Stub E2B SDK so sandbox.ts doesn't fail to import
 mock.module("@e2b/code-interpreter", () => ({
+  CommandExitError: class extends Error {},
   Sandbox: { create: mock() },
 }));
 
@@ -222,15 +223,17 @@ describe("buildMessages", () => {
     expect((msgs[0] as any).content).toContain("Be extra nice");
   });
 
-  it("adds the built-in rules, with the run_code rule only when it is enabled", () => {
+  it("adds the built-in rules, and says whether code can be run", () => {
     const system = () =>
       (buildMessages(makeContext(), [], fakeMessage("t1", "u1", "Hello"), BOT_ID)[0] as any).content as string;
     expect(system()).toContain("MEMORY SAFETY");
-    expect(system()).not.toContain("CODE EXECUTION");
+    expect(system()).toContain("You can't run code right now");
+    expect(system()).not.toContain("run_code");
 
     (fakeEnv as { e2bApiKey?: string }).e2bApiKey = "key";
     try {
-      expect(system()).toContain("CODE EXECUTION");
+      expect(system()).toContain("Use run_code when");
+      expect(system()).not.toContain("You can't run code");
     } finally {
       fakeEnv.e2bApiKey = undefined;
     }

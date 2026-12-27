@@ -239,6 +239,7 @@ export async function runAgentLoop(
       if (call.name === "run_code" && deps.executeCode) {
         const codeResult = await deps.executeCode(call.args.language, call.args.code);
         traceEvent("run_code", { ...call.args, result: codeResult });
+        if (!codeResult.success) traceFlag(codeResult.sandboxFailed ? "sandbox_failed" : "code_error");
         e2bDurationMs = (e2bDurationMs ?? 0) + codeResult.durationMs;
         e2bSuccess = codeResult.success && (e2bSuccess ?? true);
         console.log(

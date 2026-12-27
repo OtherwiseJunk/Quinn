@@ -37,6 +37,7 @@ import { env } from "../env.js";
 import { resolveUserPronounSet, replacePronouns, pronounLabel, PronounSet } from "./pronounResolver.js";
 import { runTurn, startRecording, traceFlag, traceResult } from "../trace/trace.js";
 import { describeTurn } from "./journalActions.js";
+import { replaceDashes } from "./dashes.js";
 import { listEmojiNames, renderCustomEmojis, resolveReaction } from "./customEmojis.js";
 
 const MAX_MEMORIES = 15;
@@ -485,10 +486,11 @@ async function processTurn(
       loopResult.e2bDurationMs, loopResult.e2bSuccess, searchCount);
 
     if (actions.reply) {
-      actions.reply.content = renderCustomEmojis(actions.reply.content, channel.guild);
+      actions.reply.content = replaceDashes(renderCustomEmojis(actions.reply.content, channel.guild));
+      actions.reply.thought = replaceDashes(actions.reply.thought); // can be shown in the channel
     }
     for (const scheduled of actions.scheduledMessages) {
-      scheduled.content = renderCustomEmojis(scheduled.content, channel.guild);
+      scheduled.content = replaceDashes(renderCustomEmojis(scheduled.content, channel.guild));
     }
 
     if (actions.react) {
@@ -519,7 +521,7 @@ async function processTurn(
         reply: replyOutcome,
         discipline: discipline?.summary,
         searchCount,
-        ranCode: loopResult.e2bDurationMs !== undefined,
+        codeSuccess: loopResult.e2bSuccess,
       }),
       isDiscipline: discipline?.applied ?? false,
     };
