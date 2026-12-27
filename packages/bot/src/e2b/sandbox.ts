@@ -115,6 +115,10 @@ export function formatCodeResult(
   if (result.error) {
     parts.push("", "Error: " + result.error);
   }
+  // The model has described the "consensus" of articles that all failed to load
+  if (/https?:\/\//.test(code)) {
+    parts.push("", "If a page failed to load above, you have NOT read it. Do NOT say or imply what it says. Only fetch links that a search or a user gave you: article links you guess don't exist. Try another real source, or tell the user you couldn't read it.");
+  }
 
   return parts.join("\n");
 }

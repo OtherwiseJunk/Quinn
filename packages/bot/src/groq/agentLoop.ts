@@ -8,7 +8,12 @@ import { buildToolRegistry, validateToolCall, type ValidatedToolCall } from "./t
 import { traceEvent, traceFlag } from "../trace/trace.js";
 import { stripImages } from "./buildMessages.js";
 
-export const MAX_STEPS = 4;
+export const MAX_STEPS = 6;
+
+/** How often the model may redo a tool call that Groq refused. */
+const MAX_REJECTED_CALLS = 2;
+
+const FALLBACK_REPLY = "Sorry, I looked into it but couldn't put a proper answer together. Mind asking again?";
 
 /**
  * Tool-decision calls run cool: temperament heat (0.7+) corrupts tool-call
@@ -73,6 +78,12 @@ function extractFailedGeneration(err: unknown): string | undefined {
     return inner.failed_generation;
   }
   return undefined;
+}
+
+/** Groq's explanation of why it refused a tool call, e.g. a missing argument. */
+function rejectionReason(err: unknown): string {
+  const e = err as { error?: { error?: { message?: string } } };
+  return e?.error?.error?.message ?? "invalid tool call";
 }
 
 type Salvage =
@@ -159,6 +170,7 @@ export async function runAgentLoop(
   let e2bSuccess: boolean | undefined;
   let statusSent = false;
   let claimRejected = false;
+  let rejectedCalls = 0;
   let exhausted = true;
   let lastBatchProducedResults = false;
 
@@ -171,6 +183,16 @@ export async function runAgentLoop(
       r = await deps.callModel(opts.orchestratorModel, convo, tools, toolChoice, TOOL_CALL_MAX_TEMPERATURE);
     } catch (err) {
       const salvaged = salvageReply(err, "(recovered: model answered in prose after tool results)");
+      if (salvaged?.kind === "tool_call" && rejectedCalls < MAX_REJECTED_CALLS) {
+        rejectedCalls++;
+        const reason = rejectionReason(err);
+        console.warn(`[Quinn] agentLoop step ${step}: tool call refused, asking for another: ${reason}`);
+        convo.push({
+          role: "user",
+          content: `[Automatic notice, not from a user: your last tool call was refused and did NOT run. ${reason}. Try again with every required argument.]`,
+        });
+        continue;
+      }
       if (salvaged && toolActivity.length > 0 && actions.reply === undefined) {
         if (salvaged.kind === "tool_call") {
           console.warn("[Quinn] agentLoop: tool_use_failed on a raw tool call — forcing reply");
@@ -343,6 +365,12 @@ export async function runAgentLoop(
   if (needsForcedReply && !(exhausted && actions.timeout === undefined && usages.length === 0)) {
     traceFlag("forced_reply");
     await forceReply(convo, opts, deps, actions, usages, splitMode);
+    // Going quiet looks broken after someone asked a question. A timeout is different:
+    // it's only applied along with a reply, so there silence is the safe outcome.
+    if (actions.reply === undefined && actions.timeout === undefined) {
+      traceFlag("fallback_reply");
+      actions.reply = { content: FALLBACK_REPLY, thought: "I couldn't get an answer written, so I said so.", responseType: "reply" };
+    }
   } else if (splitMode && replyRequested) {
     const generated = await generateSplitReply(messages, toolActivity, actions, opts, deps, usages);
     if (generated) {
@@ -375,7 +403,7 @@ async function forceReply(
 
   const finalMessages: ChatCompletionMessageParam[] = [
     ...convo,
-    { role: "user", content: "Wrap up now: call reply with your response. Your other actions are already done; reply is the only tool available." },
+    { role: "user", content: "Wrap up now: call reply with your response. Your other actions are already done; reply is the only tool available. If you didn't find what you needed, say so plainly instead of filling in from memory." },
   ];
   const model = splitMode ? opts.replyModel : opts.orchestratorModel;
   let r: RawCallResult | undefined;
@@ -395,7 +423,11 @@ async function forceReply(
         return;
       }
       console.warn(`[Quinn] agentLoop: forced reply attempt ${attempt} returned a raw non-reply tool call — discarded`);
-      if (attempt >= 2) return; // stay silent; without a reply a timeout is not applied either
+      if (attempt >= 2) return; // the caller decides what to do without a reply
+      finalMessages.push({
+        role: "user",
+        content: "That was not a reply call, so it was refused. No other tool exists now. Call reply, using only what you already have.",
+      });
     }
   }
   usages.push(r.usage);

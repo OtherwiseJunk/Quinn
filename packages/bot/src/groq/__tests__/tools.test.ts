@@ -65,6 +65,11 @@ describe("validateToolCall", () => {
     if (!r.ok) expect(r.error).toContain("Unknown tool");
   });
 
+  it("assumes python when run_code has no language", () => {
+    const r = validateToolCall("run_code", JSON.stringify({ code: "print(1)" }));
+    expect(r).toEqual({ ok: true, call: { name: "run_code", args: { language: "python", code: "print(1)" } } });
+  });
+
   it("rejects run_code with invalid language", () => {
     const r = validateToolCall("run_code", JSON.stringify({ language: "cobol", code: "x" }));
     expect(r.ok).toBe(false);

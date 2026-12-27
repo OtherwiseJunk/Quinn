@@ -451,7 +451,8 @@ async function processTurn(
     const sideUsages: GroqUsage[] = [];
     const webSearchDep = isWebSearchEnabled()
       ? async (q: string) => {
-          const r = await webSearch(q);
+          const userText = [...history, message].filter((m) => !m.author.bot).map((m) => m.content).join("\n");
+          const r = await webSearch(q, userText);
           searchCount++;
           sideUsages.push(r.usage);
           return r.text;

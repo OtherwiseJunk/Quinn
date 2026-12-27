@@ -116,10 +116,11 @@ const RUN_CODE = tool(
   "run_code",
   "Execute code in a sandbox and get its real output. ALWAYS call this before replying when the user asks you to run code, even if you already know the answer. Also use it for computation or data processing you cannot do reliably in your head. It has internet access, so it can fetch the live version of a web page. When fetching an article, print its full text, don't shorten it. Not for simple arithmetic or string formatting nobody asked you to run.",
   {
-    language: { type: "string", enum: ["python", "javascript", "bash"] },
+    language: { type: "string", enum: ["python", "javascript", "bash"], description: "Default: python" },
     code: { type: "string" },
   },
-  ["language", "code"],
+  // Groq refuses the whole generation when a required argument is missing, and the model tends to forget this one
+  ["code"],
 );
 
 const WEB_SEARCH = tool(
@@ -220,14 +221,16 @@ export function validateToolCall(name: string, rawArgs: string): ValidationResul
         return { ok: false, error: "schedule_message requires numeric 'timestamp' and non-empty string 'content'" };
       }
       return { ok: true, call: { name: "schedule_message", args: { timestamp: args.timestamp, content: args.content } } };
-    case "run_code":
-      if (typeof args.language !== "string" || !VALID_LANGUAGES.has(args.language)) {
+    case "run_code": {
+      const language = args.language ?? "python";
+      if (typeof language !== "string" || !VALID_LANGUAGES.has(language)) {
         return { ok: false, error: "run_code requires language python, javascript, or bash" };
       }
       if (typeof args.code !== "string" || args.code.trim() === "") {
         return { ok: false, error: "run_code requires non-empty string 'code'" };
       }
-      return { ok: true, call: { name: "run_code", args: { language: args.language as "python" | "javascript" | "bash", code: args.code } } };
+      return { ok: true, call: { name: "run_code", args: { language: language as "python" | "javascript" | "bash", code: args.code } } };
+    }
     case "web_search":
       if (typeof args.query !== "string" || args.query.trim() === "") {
         return { ok: false, error: "web_search requires a non-empty string 'query'" };

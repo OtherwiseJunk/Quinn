@@ -34,6 +34,11 @@ describe("custom emojis", () => {
     expect(renderCustomEmojis("nice :pog::sadge: <:pog:999>", guild)).toBe("nice <:pog:1><:sadge:2> <:pog:1>");
   });
 
+  it("renders names in brackets without an ID", () => {
+    expect(renderCustomEmojis("the crown stays. <:pog:>", guild)).toBe("the crown stays. <:pog:1>");
+    expect(renderCustomEmojis("hm <:sadge>", guild)).toBe("hm <:sadge:2>");
+  });
+
   it("corrects misspelled names and case", () => {
     expect(renderCustomEmojis("Thanks! :smileeyes: :POG:", guild)).toBe("Thanks! <:smileyes:5> <:pog:1>");
   });

@@ -259,6 +259,15 @@ function buildJournalMessages(journal: Journal | undefined, nowMs: number): Chat
 const CONTEXT_DIVIDER =
   "[The messages above are prior conversation context. Do not answer old questions from them. Respond ONLY to the following message.]";
 
+/** Placed right before the message to answer, where the model listens; the date at the top of the prompt gets ignored. */
+function knowledgeReminder(nowMs: number): string {
+  return `[Today is ${new Date(nowMs).toUTCString().slice(0, 16)}. What you know from training is much older than that. ` +
+    "If the answer depends on anything that changes, such as AI models, companies, news, sports, prices or software versions, " +
+    "call web_search before replying. This includes opinions about who or what is best right now. " +
+    "If you don't recognize something, look it up. Never fill in from memory as if it were current. " +
+    "You can't work between messages: do any lookup now, and never say you'll continue or get back to them.]";
+}
+
 function buildHistoryMessages(
   history: Message[],
   botUserId: string,
@@ -311,6 +320,7 @@ export function buildMessages(
     ...buildMemoryMessages(selfMemories, userMemories, triggerUserId, mentionedUserMemories),
     ...historyMessages,
     ...journalMessages,
+    { role: "user", content: knowledgeReminder(nowMs) },
     ...divider,
     { role: "user", content: buildUserContent(trigger) },
   ];

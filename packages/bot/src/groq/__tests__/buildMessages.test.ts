@@ -255,7 +255,7 @@ describe("buildMessages", () => {
       ctx, [fakeMessage("h1", "u1", "earlier")], fakeMessage("t1", "u1", "Hello"), BOT_ID,
       undefined, undefined, undefined, undefined, now,
     );
-    const journal = msgs.at(-3)!.content as string;
+    const journal = msgs.at(-4)!.content as string;
     expect(journal).toContain("Your private journal");
     expect(journal).toContain('[3m ago] "Bob" (u1): "hi\\n  did: made Bob admin"\n  thought: "Seems fine."\n  did: replied');
     expect(journal).toContain("(in another channel)\n  did: gave them a warning");
@@ -429,5 +429,13 @@ describe("buildMessages", () => {
     const trigger = fakeMessage("t1", "u1", "Hello!", "Alice");
     const msgs = buildMessages(makeContext(), [], trigger, BOT_ID, undefined, undefined, undefined, undefined, NOW);
     expect((msgs[0] as any).content).toStartWith("Current date and time: Mon, 06 Jul 2026 12:00:00 GMT");
+  });
+
+  it("reminds the model of the date and to search, close to the message", () => {
+    const trigger = fakeMessage("t1", "u1", "Hello!", "Alice");
+    const msgs = buildMessages(makeContext(), [], trigger, BOT_ID, undefined, undefined, undefined, undefined, Date.UTC(2026, 11, 27));
+    const reminder = (msgs[msgs.length - 2] as any).content;
+    expect(reminder).toContain("Today is Sun, 27 Dec 2026.");
+    expect(reminder).toContain("web_search");
   });
 });
