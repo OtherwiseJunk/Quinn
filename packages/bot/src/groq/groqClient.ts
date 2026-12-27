@@ -2,6 +2,7 @@ import Groq from "groq-sdk";
 import type { ChatCompletionMessageParam } from "groq-sdk/resources/chat/completions";
 import type { ChatCompletionTool } from "groq-sdk/resources/chat/completions";
 import { env } from "../env.js";
+import { newMessages, traceEvent, traceFlag } from "../trace/trace.js";
 import { getTemperature } from "./temperament.js";
 
 export interface GroqUsage {
@@ -39,6 +40,7 @@ export async function callGroqRaw(
     ? Math.min(getTemperature(), maxTemperature)
     : getTemperature();
   const start = Date.now();
+  const request = { model, temperature, toolChoice, tools: tools.map((t) => t.function.name), ...newMessages(messages) };
   const completion = await groq.chat.completions.create({
     model,
     messages,
@@ -46,8 +48,22 @@ export async function callGroqRaw(
     tool_choice: toolChoice,
     temperature,
     max_tokens: MAX_COMPLETION_TOKENS,
+  }).catch((err: unknown) => {
+    const e = err as { status?: number; error?: { error?: { code?: string } } };
+    traceFlag(e.error?.error?.code === "tool_use_failed" ? "rejected_call" : "model_error");
+    // e.error holds the rejected generation, when there is one
+    traceEvent("model_error", { ms: Date.now() - start, request, status: e.status, message: String(err), body: e.error });
+    throw err;
   });
   const elapsed = Date.now() - start;
+  traceEvent("model_call", {
+    ms: elapsed,
+    request,
+    // The SDK doesn't type the message's `reasoning`, but Groq sends it for gpt-oss
+    response: completion.choices[0]?.message,
+    finishReason: completion.choices[0]?.finish_reason,
+    usage: completion.usage,
+  });
   const usage = completion.usage;
   const msg = completion.choices[0]?.message;
 
@@ -57,6 +73,7 @@ export async function callGroqRaw(
   );
 
   if (completion.choices[0]?.finish_reason === "length") {
+    traceFlag("cutoff");
     console.warn(
       `[Quinn] ${model} was CUT OFF at ${MAX_COMPLETION_TOKENS} tokens (${msg?.tool_calls?.length ?? 0} tool calls) — any silence that follows is not a choice`
     );

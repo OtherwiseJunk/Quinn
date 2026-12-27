@@ -65,5 +65,25 @@ services:
     depends_on:
       - server
 
+  # Read-only debugging access to turn traces and logs, for Claude Code
+  mcp:
+    build:
+      context: .
+      dockerfile: packages/mcp/Dockerfile
+    restart: unless-stopped
+    # No env_file: this container must not see Quinn's other secrets
+    environment:
+      MCP_API_KEY: ${MCP_API_KEY:-}
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB}
+      PGUSER: quinn_mcp
+      PGPASSWORD: ${MCP_DB_PASSWORD:-}
+    # Only reachable from the host itself; use an SSH tunnel from elsewhere
+    ports:
+      - "127.0.0.1:3211:3211"
+    depends_on:
+      server:
+        condition: service_healthy
+
 volumes:
   postgres_data:

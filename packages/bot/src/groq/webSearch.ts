@@ -1,5 +1,6 @@
 import Groq from "groq-sdk";
 import { env } from "../env.js";
+import { traceEvent } from "../trace/trace.js";
 import type { GroqUsage } from "./groqClient.js";
 
 const groq = new Groq({ apiKey: env.groqApiKey });
@@ -32,6 +33,8 @@ export async function webSearch(query: string): Promise<{ text: string; usage: G
     ...({ compound_custom: { tools: { enabled_tools: ["web_search"] } } } as object),
   });
   console.log(`[Quinn] web_search "${query}" in ${Date.now() - start}ms`);
+
+  traceEvent("web_search", { ms: Date.now() - start, query, response: completion.choices[0]?.message });
 
   const usage = completion.usage;
   return {
