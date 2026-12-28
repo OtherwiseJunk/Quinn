@@ -8,7 +8,12 @@ import { buildToolRegistry, validateToolCall, type ValidatedToolCall } from "./t
 import { traceEvent, traceFlag } from "../trace/trace.js";
 import { stripImages } from "./buildMessages.js";
 
-export const MAX_STEPS = 4;
+export const MAX_STEPS = 6;
+
+/** How often the model may redo a tool call that Groq refused. */
+const MAX_REJECTED_CALLS = 2;
+
+const FALLBACK_REPLY = "Sorry, I looked into it but couldn't put a proper answer together. Mind asking again?";
 
 /**
  * Tool-decision calls run cool: temperament heat (0.7+) corrupts tool-call
@@ -47,6 +52,19 @@ export interface AgentLoopResult {
 }
 
 const RESULT_TOOLS = new Set(["run_code", "web_search"]);
+
+const CODE_BLOCK_RE = /```[\s\S]*?(?:```|$)/g;
+const RUN_CLAIM_RE = /\b(?:ran|running|executed|executing|outputs?|results?|yields)\b/i;
+
+/**
+ * Whether a reply shows code and talks about its output. The model does this without
+ * running anything, even when told not to, and the code it shows can be broken.
+ * Too eager on purpose: a false alarm only costs one extra model call.
+ */
+export function claimsCodeRan(content: string): boolean {
+  const prose = content.replace(CODE_BLOCK_RE, "");
+  return prose !== content && RUN_CLAIM_RE.test(prose);
+}
 const REPLY_TOOLS = new Set(["reply", "request_reply"]);
 
 /**
@@ -60,6 +78,12 @@ function extractFailedGeneration(err: unknown): string | undefined {
     return inner.failed_generation;
   }
   return undefined;
+}
+
+/** Groq's explanation of why it refused a tool call, e.g. a missing argument. */
+function rejectionReason(err: unknown): string {
+  const e = err as { error?: { error?: { message?: string } } };
+  return e?.error?.error?.message ?? "invalid tool call";
 }
 
 type Salvage =
@@ -145,6 +169,8 @@ export async function runAgentLoop(
   let e2bDurationMs: number | undefined;
   let e2bSuccess: boolean | undefined;
   let statusSent = false;
+  let claimRejected = false;
+  let rejectedCalls = 0;
   let exhausted = true;
   let lastBatchProducedResults = false;
 
@@ -157,6 +183,16 @@ export async function runAgentLoop(
       r = await deps.callModel(opts.orchestratorModel, convo, tools, toolChoice, TOOL_CALL_MAX_TEMPERATURE);
     } catch (err) {
       const salvaged = salvageReply(err, "(recovered: model answered in prose after tool results)");
+      if (salvaged?.kind === "tool_call" && rejectedCalls < MAX_REJECTED_CALLS) {
+        rejectedCalls++;
+        const reason = rejectionReason(err);
+        console.warn(`[Quinn] agentLoop step ${step}: tool call refused, asking for another: ${reason}`);
+        convo.push({
+          role: "user",
+          content: `[Automatic notice, not from a user: your last tool call was refused and did NOT run. ${reason}. Try again with every required argument.]`,
+        });
+        continue;
+      }
       if (salvaged && toolActivity.length > 0 && actions.reply === undefined) {
         if (salvaged.kind === "tool_call") {
           console.warn("[Quinn] agentLoop: tool_use_failed on a raw tool call — forcing reply");
@@ -236,9 +272,26 @@ export async function runAgentLoop(
         continue;
       }
 
+      // Rule: no presenting output of code that never ran. Sent back once, then let through.
+      if (call.name === "reply" && e2bDurationMs === undefined && !claimRejected && claimsCodeRan(call.args.content)) {
+        claimRejected = true;
+        traceFlag("unrun_code_claim");
+        console.warn(`[Quinn] agentLoop step ${step}: reply sent back, it describes output of code that never ran`);
+        pushResult(
+          "Reply NOT sent: it shows code and describes its output, but you never ran it. " +
+          (deps.executeCode
+            ? "If the user asked you to run it, or you want to state its output, call run_code with exactly that code now, then reply with the real output. Otherwise "
+            : "You can't run code right now, so ") +
+          "reply again without stating or implying that you ran it."
+        );
+        batchProducedResults = true;
+        continue;
+      }
+
       if (call.name === "run_code" && deps.executeCode) {
         const codeResult = await deps.executeCode(call.args.language, call.args.code);
         traceEvent("run_code", { ...call.args, result: codeResult });
+        if (!codeResult.success) traceFlag(codeResult.sandboxFailed ? "sandbox_failed" : "code_error");
         e2bDurationMs = (e2bDurationMs ?? 0) + codeResult.durationMs;
         e2bSuccess = codeResult.success && (e2bSuccess ?? true);
         console.log(
@@ -256,12 +309,29 @@ export async function runAgentLoop(
       }
 
       if (call.name === "web_search" && deps.webSearch) {
-        const searchResult = await deps.webSearch(call.args.query);
+        const query = call.args.query;
+        const searchResult = await deps.webSearch(query).catch((err: unknown) => {
+          traceFlag("search_failed");
+          traceEvent("web_search_error", { query, message: String(err) });
+          console.error(`[Quinn] agentLoop: web_search "${query}" failed:`, err);
+          return undefined;
+        });
+        if (searchResult === undefined) {
+          const failure = `Web search for "${query}" failed, so there are NO results. Tell the user the search failed. Do NOT make up results or links.`;
+          toolActivity.push(failure);
+          pushResult(failure);
+          batchProducedResults = true;
+          continue;
+        }
         console.log(
           `[Quinn] agentLoop: web_search "${call.args.query}" → ${searchResult.length} chars\n` +
           `--- result head ---\n${searchResult.slice(0, 400)}`
         );
-        const formatted = `Web search results for "${call.args.query}":\n${searchResult}`;
+        // Said here as well as in the rules: right before replying is when the model listens
+        const warning = deps.executeCode
+          ? "\n\nWARNING: these pages can be weeks-old copies, even if they say \"latest\". If the user wants what is newest or current on a specific site, don't reply yet: fetch the live page with run_code first."
+          : "\n\nWARNING: these pages can be weeks-old copies, even if they say \"latest\". If the user wants what is newest or current, tell them this may be out of date.";
+        const formatted = `Web search results for "${call.args.query}":\n${searchResult}${warning}`;
         toolActivity.push(formatted);
         pushResult(formatted);
         batchProducedResults = true;
@@ -295,6 +365,12 @@ export async function runAgentLoop(
   if (needsForcedReply && !(exhausted && actions.timeout === undefined && usages.length === 0)) {
     traceFlag("forced_reply");
     await forceReply(convo, opts, deps, actions, usages, splitMode);
+    // Going quiet looks broken after someone asked a question. A timeout is different:
+    // it's only applied along with a reply, so there silence is the safe outcome.
+    if (actions.reply === undefined && actions.timeout === undefined) {
+      traceFlag("fallback_reply");
+      actions.reply = { content: FALLBACK_REPLY, thought: "I couldn't get an answer written, so I said so.", responseType: "reply" };
+    }
   } else if (splitMode && replyRequested) {
     const generated = await generateSplitReply(messages, toolActivity, actions, opts, deps, usages);
     if (generated) {
@@ -327,7 +403,7 @@ async function forceReply(
 
   const finalMessages: ChatCompletionMessageParam[] = [
     ...convo,
-    { role: "user", content: "Wrap up now: call reply with your response. Your other actions are already done; reply is the only tool available." },
+    { role: "user", content: "Wrap up now: call reply with your response. Your other actions are already done; reply is the only tool available. If you didn't find what you needed, say so plainly instead of filling in from memory." },
   ];
   const model = splitMode ? opts.replyModel : opts.orchestratorModel;
   let r: RawCallResult | undefined;
@@ -347,7 +423,11 @@ async function forceReply(
         return;
       }
       console.warn(`[Quinn] agentLoop: forced reply attempt ${attempt} returned a raw non-reply tool call — discarded`);
-      if (attempt >= 2) return; // stay silent; without a reply a timeout is not applied either
+      if (attempt >= 2) return; // the caller decides what to do without a reply
+      finalMessages.push({
+        role: "user",
+        content: "That was not a reply call, so it was refused. No other tool exists now. Call reply, using only what you already have.",
+      });
     }
   }
   usages.push(r.usage);

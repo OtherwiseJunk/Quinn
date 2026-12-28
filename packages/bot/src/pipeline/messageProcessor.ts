@@ -36,7 +36,9 @@ import type { GroqRequestContext, BotMemory, JournalEntry, NewJournalEntry, Reso
 import { env } from "../env.js";
 import { resolveUserPronounSet, replacePronouns, pronounLabel, PronounSet } from "./pronounResolver.js";
 import { runTurn, startRecording, traceFlag, traceResult } from "../trace/trace.js";
+import { fetchReferenced } from "./referencedMessages.js";
 import { describeTurn } from "./journalActions.js";
+import { replaceDashes } from "./dashes.js";
 import { listEmojiNames, renderCustomEmojis, resolveReaction } from "./customEmojis.js";
 
 const MAX_MEMORIES = 15;
@@ -119,24 +121,7 @@ async function fetchHistory(
   const safe = forbiddenIds.size > 0
     ? nonThought.filter((m) => !forbiddenIds.has(m.author.id))
     : nonThought;
-  const history = safe.slice(-limit);
-
-  // Ensure the referenced message is in history if this is a reply
-  if (message.reference?.messageId) {
-    const refId = message.reference.messageId;
-    if (!history.some((m) => m.id === refId)) {
-      try {
-        const refMsg = await message.channel.messages.fetch(refId);
-        if (!forbiddenIds.has(refMsg.author.id)) {
-          history.unshift(refMsg);
-        }
-      } catch {
-        // Referenced message may have been deleted — ignore
-      }
-    }
-  }
-
-  return history;
+  return safe.slice(-limit);
 }
 
 /**
@@ -354,7 +339,7 @@ export function processMessage(
     {
       guildId: message.guildId ?? "",
       channelId: message.channelId,
-      parentId: channel.parentId ?? null,
+      parentIds: [channel.parentId, channel.parent?.parentId].filter((id) => typeof id === "string"),
       channelName: channel.name,
       userId: message.author.id,
       userName: authorName(message),
@@ -423,9 +408,20 @@ async function processTurn(
       history = await fetchHistory(message, botUserId, guildId, context.contextMessageLimit);
     }
 
+    // Loaded for queued messages too: "analyze this" means nothing without it
+    const referenced = await fetchReferenced(message);
+    const all = [referenced.repliedTo, ...referenced.linked].filter((m) => m !== undefined);
+    if (all.length > 0) {
+      const forbiddenIds = await getForbiddenUserIds(guildId, [...new Set(all.filter((m) => !m.author.bot).map((m) => m.author.id))]);
+      if (referenced.repliedTo && forbiddenIds.has(referenced.repliedTo.author.id)) referenced.repliedTo = undefined;
+      referenced.linked = referenced.linked.filter((m) => !forbiddenIds.has(m.author.id));
+      console.log(`[Quinn] ${label}: repliedTo=${referenced.repliedTo?.id ?? "none"}, linked=${referenced.linked.length}`);
+    }
+    const contextMessages = [...history, ...referenced.linked, ...(referenced.repliedTo ? [referenced.repliedTo] : [])];
+
     // Resolved once: "any" picks a random set, and prompt and thought must agree on it
     const pronounSet = resolveUserPronounSet(context.userContext, message.member ?? null);
-    context.pronouns = collectPronouns(message, history, pronounSet);
+    context.pronouns = collectPronouns(message, contextMessages, pronounSet);
     context.customEmojiNames = listEmojiNames(channel.guild);
 
     // A missing journal costs consistency, not the reply
@@ -442,7 +438,7 @@ async function processTurn(
     const groqMessages = buildMessages(
       context, history, message, botUserId,
       selfMemories, userMemories, message.author.id,
-      mentionedUserMemories
+      mentionedUserMemories, Date.now(), referenced
     );
 
     // Web-search side calls carry their own usage; collect them outside the loop.
@@ -450,7 +446,8 @@ async function processTurn(
     const sideUsages: GroqUsage[] = [];
     const webSearchDep = isWebSearchEnabled()
       ? async (q: string) => {
-          const r = await webSearch(q);
+          const userText = [...contextMessages, message].filter((m) => !m.author.bot).map((m) => m.content).join("\n");
+          const r = await webSearch(q, userText);
           searchCount++;
           sideUsages.push(r.usage);
           return r.text;
@@ -485,10 +482,11 @@ async function processTurn(
       loopResult.e2bDurationMs, loopResult.e2bSuccess, searchCount);
 
     if (actions.reply) {
-      actions.reply.content = renderCustomEmojis(actions.reply.content, channel.guild);
+      actions.reply.content = replaceDashes(renderCustomEmojis(actions.reply.content, channel.guild));
+      actions.reply.thought = replaceDashes(actions.reply.thought); // can be shown in the channel
     }
     for (const scheduled of actions.scheduledMessages) {
-      scheduled.content = renderCustomEmojis(scheduled.content, channel.guild);
+      scheduled.content = replaceDashes(renderCustomEmojis(scheduled.content, channel.guild));
     }
 
     if (actions.react) {
@@ -519,7 +517,7 @@ async function processTurn(
         reply: replyOutcome,
         discipline: discipline?.summary,
         searchCount,
-        ranCode: loopResult.e2bDurationMs !== undefined,
+        codeSuccess: loopResult.e2bSuccess,
       }),
       isDiscipline: discipline?.applied ?? false,
     };

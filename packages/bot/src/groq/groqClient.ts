@@ -7,8 +7,17 @@ import { getTemperature } from "./temperament.js";
 
 export interface GroqUsage {
   model: string;
+  /** Includes cachedTokens. */
   promptTokens: number;
+  /** Prompt tokens Groq served from its cache, at a lower price. */
+  cachedTokens?: number;
   completionTokens: number;
+}
+
+/** The SDK doesn't type prompt_tokens_details, which Groq only sends on a cache hit. */
+export function cachedTokenCount(usage: unknown): number {
+  const details = (usage as { prompt_tokens_details?: { cached_tokens?: number } } | undefined)?.prompt_tokens_details;
+  return details?.cached_tokens ?? 0;
 }
 
 export interface RawCallResult {
@@ -89,6 +98,7 @@ export async function callGroqRaw(
     usage: {
       model,
       promptTokens: usage?.prompt_tokens ?? 0,
+      cachedTokens: cachedTokenCount(usage),
       completionTokens: usage?.completion_tokens ?? 0,
     },
   };

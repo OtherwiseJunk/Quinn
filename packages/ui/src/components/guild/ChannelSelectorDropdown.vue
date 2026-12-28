@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import type { DiscordChannel } from "@quinn/shared";
 import { channelsApi } from "../../api/channels.js";
+import { isConfigurable, isThread } from "../../utils/channels.js";
 
 const props = defineProps<{
   guildId: string;
@@ -38,23 +39,39 @@ const categoryNames = computed(() => {
   return m;
 });
 
-const textChannels = computed(() =>
-  channels.value.filter((c) => c.type === 0 || c.type === 5)
-);
+const byId = computed(() => new Map(channels.value.map((c) => [c.id, c])));
+
+/** The channel a thread is in, or undefined for a normal channel. */
+function threadParent(ch: DiscordChannel): DiscordChannel | undefined {
+  return isThread(ch) && ch.parent_id ? byId.value.get(ch.parent_id) : undefined;
+}
+
+/** Every channel Quinn can talk in, with threads right after the channel they're in. */
+const options = computed(() => {
+  const threads = channels.value.filter(isThread);
+  const parents = channels.value.filter((c) => !isThread(c));
+  return [
+    ...parents.flatMap((p) => [p, ...threads.filter((t) => t.parent_id === p.id)]),
+    ...threads.filter((t) => !threadParent(t)),
+  ].filter(isConfigurable);
+});
 
 const filtered = computed(() => {
   const q = query.value.toLowerCase().trim();
-  if (!q) return textChannels.value;
-  return textChannels.value.filter((c) => c.name.toLowerCase().includes(q));
+  if (!q) return options.value;
+  return options.value.filter((c) =>
+    [c.name, threadParent(c)?.name].some((name) => name?.toLowerCase().includes(q))
+  );
 });
 
 const grouped = computed(() => {
   const cats = new Map<string, { name: string; channels: DiscordChannel[] }>();
   const uncategorized: DiscordChannel[] = [];
   for (const ch of filtered.value) {
-    if (ch.parent_id && categoryNames.value.has(ch.parent_id)) {
-      const catId = ch.parent_id;
-      if (!cats.has(catId)) cats.set(catId, { name: categoryNames.value.get(catId)!, channels: [] });
+    const catId = (threadParent(ch) ?? ch).parent_id;
+    const catName = catId ? categoryNames.value.get(catId) : undefined;
+    if (catId && catName !== undefined) {
+      if (!cats.has(catId)) cats.set(catId, { name: catName, channels: [] });
       cats.get(catId)!.channels.push(ch);
     } else {
       uncategorized.push(ch);
@@ -111,7 +128,7 @@ function select(channelId: string) {
         type="text"
         class="combobox__input"
         v-model="query"
-        :placeholder="loading ? 'Loading…' : 'Search channels…'"
+        :placeholder="loading ? 'Loading…' : 'Search channels and threads…'"
         :disabled="loading"
         @input="onInput"
         @focus="onFocus"
@@ -126,7 +143,7 @@ function select(channelId: string) {
         <span class="combobox__empty">Loading…</span>
       </template>
       <template v-else-if="filtered.length === 0">
-        <span class="combobox__empty">No channels match</span>
+        <span class="combobox__empty">No channels or threads match</span>
       </template>
       <template v-for="group in grouped" :key="group.name ?? '__uncategorized'">
         <span v-if="group.name" class="combobox__category">{{ group.name }}</span>
@@ -141,8 +158,9 @@ function select(channelId: string) {
           ]"
           @click="select(ch.id)"
         >
-          <span class="combobox__hash">#</span>
+          <span :class="['combobox__hash', isThread(ch) && 'combobox__hash--thread']">{{ isThread(ch) ? "↳" : "#" }}</span>
           <span>{{ ch.name }}</span>
+          <span v-if="threadParent(ch)" class="combobox__parent">in #{{ threadParent(ch)!.name }}</span>
         </button>
       </template>
     </div>
@@ -175,6 +193,8 @@ function select(channelId: string) {
 .combobox__input::placeholder { color: #666; }
 .combobox__input:disabled { opacity: 0.6; cursor: default; }
 .combobox__hash { color: #555; font-weight: 700; }
+.combobox__hash--thread { padding-left: 0.75rem; }
+.combobox__parent { color: #666; font-size: 0.75rem; }
 .combobox__menu {
   position: absolute;
   top: calc(100% + 4px);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { runAgentLoop, type AgentLoopDeps } from "../agentLoop.js";
+import { claimsCodeRan, MAX_STEPS, runAgentLoop, type AgentLoopDeps } from "../agentLoop.js";
 import type { RawCallResult } from "../groqClient.js";
 import type { ChatCompletionMessageParam } from "groq-sdk/resources/chat/completions";
 
@@ -172,11 +172,8 @@ describe("runAgentLoop — edge rules", () => {
 
   it("forces a final reply/react-only call when MAX_STEPS is exhausted", async () => {
     const m = scriptedModel([
-      // 4 turns of endless searching, then the forced call answers
-      { toolCalls: [tc("web_search", { query: "a" })] },
-      { toolCalls: [tc("web_search", { query: "b" })] },
-      { toolCalls: [tc("web_search", { query: "c" })] },
-      { toolCalls: [tc("web_search", { query: "d" })] },
+      // endless searching, then the forced call answers
+      ...Array.from({ length: MAX_STEPS }, (_, i) => ({ toolCalls: [tc("web_search", { query: `q${i}` })] })),
       { toolCalls: [tc("reply", { content: "final answer", thought: "wrapped up", response_type: "reply" })] },
     ]);
     const { actions, usages } = await runAgentLoop(BASE, OPTS, {
@@ -184,8 +181,8 @@ describe("runAgentLoop — edge rules", () => {
       webSearch: async () => "result",
     });
     expect(actions.reply?.content).toBe("final answer");
-    expect(usages.length).toBe(5); // 4 loop calls + 1 forced
-    const forced = m.requests[4];
+    expect(usages.length).toBe(MAX_STEPS + 1); // loop calls + 1 forced
+    const forced = m.requests[MAX_STEPS];
     expect(forced.toolChoice).toEqual({ type: "function", function: { name: "reply" } });
     expect(forced.toolNames).toEqual(["reply"]);
   });
@@ -371,8 +368,8 @@ describe("runAgentLoop — tool_use_failed salvage", () => {
     let call = 0;
     const callModel: AgentLoopDeps["callModel"] = async () => {
       call++;
-      // 4 result turns exhaust the loop, then the forced call 400s
-      if (call <= 4) {
+      // result turns exhaust the loop, then the forced call 400s
+      if (call <= MAX_STEPS) {
         return { content: null, toolCalls: [tc("web_search", { query: `q${call}` })], usage: usage() };
       }
       throw toolUseFailedError("Here is what I found.");
@@ -473,5 +470,107 @@ describe("runAgentLoop — stay_silent", () => {
     expect(result.actions.reply).toBeUndefined();
     expect(result.actions.silence?.thought).toBe("They're chatting with each other.");
     expect(result.actions.react?.emoji).toBe("👀");
+  });
+});
+
+describe("runAgentLoop — web search", () => {
+  it.each([[true, "fetch the live page with run_code"], [false, "may be out of date"]])(
+    "warns that results can be old (run_code available: %p)",
+    async (canRunCode, expected) => {
+      const m = scriptedModel([
+        { toolCalls: [tc("web_search", { query: "latest xkcd" })] },
+        { toolCalls: [tc("reply", { content: "3326", thought: "found", response_type: "reply" })] },
+      ]);
+      await runAgentLoop(BASE, OPTS, {
+        callModel: m.callModel,
+        webSearch: async () => "Latest: 3326",
+        executeCode: canRunCode ? async () => fakeCodeResult() : undefined,
+      });
+      const toolMsg = m.requests[1].messages.find((msg) => msg.role === "tool");
+      expect(toolMsg?.content as string).toContain("Latest: 3326");
+      expect(toolMsg?.content as string).toContain(expected);
+    },
+  );
+
+  it("still replies, and tells the model there are no results", async () => {
+    const m = scriptedModel([
+      { toolCalls: [tc("web_search", { query: "xkcd" })] },
+      { toolCalls: [tc("reply", { content: "search is down", thought: "oh well", response_type: "reply" })] },
+    ]);
+    const result = await runAgentLoop(BASE, OPTS, {
+      callModel: m.callModel,
+      webSearch: async () => { throw new Error("404 model_not_found"); },
+    });
+    expect(result.actions.reply?.content).toBe("search is down");
+    const toolMsg = m.requests[1].messages.find((msg) => msg.role === "tool");
+    expect(toolMsg?.content as string).toContain("NO results");
+  });
+});
+
+describe("runAgentLoop — claims about code that never ran", () => {
+  const code = "```python\nprint(6*7)\n```";
+  const fake = tc("reply", { content: `Here you go:\n${code}\nRunning it gives:\n\`41\``, thought: "easy", response_type: "reply" });
+  const real = tc("reply", { content: `${code}\nRunning it gives 42`, thought: "ran it", response_type: "reply" });
+
+  it("sends the reply back so the code gets run", async () => {
+    const m = scriptedModel([
+      { toolCalls: [fake] },
+      { toolCalls: [tc("run_code", { language: "python", code: "print(6*7)" })] },
+      { toolCalls: [real] },
+    ]);
+    const result = await runAgentLoop(BASE, OPTS, { callModel: m.callModel, executeCode: async () => fakeCodeResult() });
+    expect(result.actions.reply?.content).toContain("gives 42");
+    expect(m.requests).toHaveLength(3);
+    expect(m.requests[1].toolChoice).toBe("required");
+    const toolMsg = m.requests[1].messages.find((msg) => msg.role === "tool");
+    expect(toolMsg?.content as string).toContain("call run_code");
+  });
+
+  it("only sends it back once, and doesn't suggest run_code when it's unavailable", async () => {
+    const m = scriptedModel([{ toolCalls: [fake] }]);
+    const result = await runAgentLoop(BASE, OPTS, { callModel: m.callModel });
+    expect(result.actions.reply?.content).toContain("Running it gives");
+    expect(m.requests).toHaveLength(2);
+    const toolMsg = m.requests[1].messages.find((msg) => msg.role === "tool");
+    expect(toolMsg?.content as string).not.toContain("call run_code");
+  });
+
+  it.each([
+    [`${code}\nRunning it gives the 25 primes:`, true],
+    [`${code}\nResult (truncated):\n- 1229`, true],
+    [`Here's the script plus the result for N = 100:\n${code}`, true],
+    [`Here's a script:\n${code}\nHave fun!`, false],
+    ["```python\nprint(result)\n```", false],
+    ["I went running and the results were bad", false],
+  ])("%j → %p", (content, expected) => {
+    expect(claimsCodeRan(content)).toBe(expected);
+  });
+});
+
+describe("runAgentLoop — recovering from refused calls", () => {
+  const RAW_CODE = '{"name": "run_code", "arguments": {"code": "print(1)"}}';
+
+  it("asks again when Groq refuses the very first call", async () => {
+    let call = 0;
+    let notice = "";
+    const callModel: AgentLoopDeps["callModel"] = async (_model, messages) => {
+      if (++call === 1) throw toolUseFailedError(RAW_CODE);
+      notice = messages.at(-1)!.content as string;
+      return { content: null, toolCalls: [tc("reply", { content: "ok", thought: "t" })], usage: usage() };
+    };
+    const { actions } = await runAgentLoop(BASE, OPTS, { callModel, executeCode: async () => fakeCodeResult({}) });
+    expect(actions.reply?.content).toBe("ok");
+    expect(notice).toContain("refused and did NOT run");
+  });
+
+  it("apologizes instead of going silent when no reply can be forced", async () => {
+    let call = 0;
+    const callModel: AgentLoopDeps["callModel"] = async () => {
+      if (++call > MAX_STEPS) throw toolUseFailedError(RAW_CODE);
+      return { content: null, toolCalls: [tc("web_search", { query: `q${call}` })], usage: usage() };
+    };
+    const { actions } = await runAgentLoop(BASE, OPTS, { callModel, webSearch: async () => "result" });
+    expect(actions.reply?.content).toContain("Mind asking again?");
+    expect(call).toBe(MAX_STEPS + 2);
   });
 });

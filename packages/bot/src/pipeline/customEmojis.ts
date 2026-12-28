@@ -54,8 +54,9 @@ function findEmoji(guild: Guild, name: string): string | undefined {
 }
 
 const CODE_RE = /(```[\s\S]*?```|`[^`\n]*`)/;
-// Group 1: leading space, 2+3: name and ID of <:name:id>, 4: name of :name: (needs a letter, so 12:30:45 is safe)
-const EMOJI_RE = /([ \t]*)(?:<a?:(\w+):(\d+)>|(?<!\w):(?=\w*[a-z])(\w+):(?!\w))/gi;
+// Group 1: leading space, 2+3: name and ID of <:name:id>, 4: name of <:name:> without an ID,
+// 5: name of :name: (needs a letter, so 12:30:45 is safe)
+const EMOJI_RE = /([ \t]*)(?:<a?:(\w+):(\d+)>|<a?:(\w+):?>|(?<!\w):(?=\w*[a-z])(\w+):(?!\w))/gi;
 
 /**
  * Turn :name: (or <:name:id> with a wrong ID) into Discord's emoji markup.
@@ -66,8 +67,8 @@ export function renderCustomEmojis(text: string, guild: Guild): string {
     .split(CODE_RE)
     .map((part, i) => {
       if (i % 2 === 1) return part; // code
-      return part.replace(EMOJI_RE, (match, space: string, full?: string, id?: string, short?: string) => {
-        const name = (full ?? short)!;
+      return part.replace(EMOJI_RE, (match, space: string, full?: string, id?: string, noId?: string, short?: string) => {
+        const name = (full ?? noId ?? short)!;
         const found = findEmoji(guild, name);
         if (found) return space + found;
         // Emojis from Quinn's other servers work by ID

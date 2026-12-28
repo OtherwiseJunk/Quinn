@@ -15,6 +15,7 @@ import { useSaveState } from "../../composables/useSaveState.js";
 import { useAuthStore } from "../../stores/auth.js";
 import GuildSelectorDropdown from "../../components/guild/GuildSelectorDropdown.vue";
 import { channelsApi } from "../../api/channels.js";
+import { channelLabel } from "../../utils/channels.js";
 import type { ChannelConfig } from "@quinn/shared";
 
 const auth = useAuthStore();
@@ -51,7 +52,7 @@ onMounted(async () => {
   }
   channelsApi.listDiscord(guildId.value)
     .then((channels) => {
-      channelName.value = channels.find((c) => c.id === channelId)?.name ?? null;
+      channelName.value = channelLabel(channelId, channels) ?? null;
     })
     .catch(() => {});
 });

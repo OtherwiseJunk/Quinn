@@ -1,7 +1,8 @@
 import type { Client } from "discordx";
 import type { BotMemory } from "@quinn/shared";
-import { getPendingConsolidation, consolidateMemories } from "../api/serverClient.js";
+import { getPendingConsolidation, consolidateMemories, reportUsage } from "../api/serverClient.js";
 import { callConsolidation } from "../groq/consolidationClient.js";
+import { memoryCleanupUsage } from "../pipeline/usageMeter.js";
 
 interface ConsolidationResponse {
   reasoning: string;
@@ -62,6 +63,11 @@ ${memoryList}`;
   ]);
 
   console.log(`${LOG} [${guildId}/${label}] Groq responded (${result.usage.promptTokens}→${result.usage.completionTokens} tokens)`);
+
+  // Before parsing: Groq charges for unusable answers too
+  reportUsage(memoryCleanupUsage(guildId, result.usage)).catch((err) =>
+    console.error(`${LOG} [${guildId}/${label}] Failed to report usage:`, err)
+  );
 
   let parsed: ConsolidationResponse;
   try {
